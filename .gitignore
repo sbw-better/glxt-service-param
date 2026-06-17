@@ -31,3 +31,6 @@ build/
 
 ### VS Code ###
 .vscode/
+
+docx_render_check
+.render_tmp

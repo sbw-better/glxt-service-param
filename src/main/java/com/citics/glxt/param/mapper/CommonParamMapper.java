@@ -4,7 +4,7 @@ import java.util.Date;
 import java.util.Map;
 
 public interface CommonParamMapper {
-    void getSubTableForMatVal(Map<String, Object> formatMap);
+    void getSubTableFormatVal(Map<String, Object> formatMap);
 
     void getLogId(Map<String, Object> logMap);
 

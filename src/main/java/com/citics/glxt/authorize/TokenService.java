@@ -14,6 +14,7 @@ public class TokenService {
 
     public LoginUser getLoginUser(HttpServletRequest request) {
         String token = getToken(request);
+        return null;
     }
 
     private static String getToken(HttpServletRequest request) {

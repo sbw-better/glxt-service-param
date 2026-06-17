@@ -26,6 +26,13 @@ public class ParamChangeController {
     private ParamChangeService paramChangeService;
     @Resource
     private TokenService tokenService;
+
+    @ApiOperation("查询留痕记录")
+    @PostMapping("/query")
+    public ResultModel<?> query(@RequestBody ParamChangeDto dto){
+        return paramChangeService.selectParamChangeList(dto);
+    }
+
     /**
      * 留痕记录-参数还原校验
      */
@@ -48,5 +55,19 @@ public class ParamChangeController {
             dto.setUpdateBy(loginUser.getSysUser().getUserId());
         }
         return paramChangeService.revertParam(dto);
+    }
+
+    /**
+     * 留痕记录-批量参数还原
+     */
+    @ApiOperation(value = "留痕记录-批量参数还原")
+    @MethodLog(desc = "留痕记录-批量参数还原")
+    @PostMapping("/revert/batch")
+    public ResultModel<?> batchRevertParam(@RequestBody ParamChangeDto dto, HttpServletRequest req) {
+        LoginUser loginUser = tokenService.getLoginUser(req);
+        if (loginUser != null && loginUser.getSysUser() != null) {
+            dto.setUpdateBy(loginUser.getSysUser().getUserId());
+        }
+        return paramChangeService.batchRevertParam(dto);
     }
 }

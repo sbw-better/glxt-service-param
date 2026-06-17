@@ -18,7 +18,7 @@ public class TpifCslhpzb implements Serializable {
     private String ywlbzd;
     private String gjcszd;
     private String cbhzbszbmc;
-    private String cbhzbszbjzd;
+    private String cbhzbsszbzjzd;
     private Long dsrwbh;
     private Long cscxpz;
     private String bgjlb;

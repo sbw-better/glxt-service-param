@@ -19,3 +19,7 @@ mybatis:
 logging:
   level:
     com.citics.glxt.mapper: debug
+
+commom:
+  glxt:
+    url: www.baidu.com

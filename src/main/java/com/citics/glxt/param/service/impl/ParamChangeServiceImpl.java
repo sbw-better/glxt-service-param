@@ -2,35 +2,42 @@ package com.citics.glxt.param.service.impl;
 
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
+import com.citics.glxt.common.constants.ParamChangeLogConstant;
 import com.citics.glxt.common.json.JSON;
+import com.citics.glxt.common.page.PageResult;
 import com.citics.glxt.common.result.ResultModel;
 import com.citics.glxt.common.utils.date.DateUtils;
+import com.citics.glxt.common.utils.page.PageUtils;
 import com.citics.glxt.param.domain.ParamChange;
 import com.citics.glxt.param.domain.ParamColumnConfig;
 import com.citics.glxt.param.domain.TpifCslhpzb;
-import com.citics.glxt.param.mapper.CommonParamMapper;
-import com.citics.glxt.param.mapper.ParamColumnConfigMapper;
-import com.citics.glxt.param.mapper.TpifCslhpzbMapper;
-import com.citics.glxt.param.mapper.TpifCsxgjlbMapper;
+import com.citics.glxt.param.enums.ParamRevertStatusEnum;
+import com.citics.glxt.param.mapper.*;
 import com.citics.glxt.param.model.dto.ParamChangeDto;
 import com.citics.glxt.param.model.vo.CheckCommonVo;
+import com.citics.glxt.param.model.vo.ParamChangeVo;
 import com.citics.glxt.param.service.ParamChangeService;
+import com.github.pagehelper.PageHelper;
+import com.github.pagehelper.PageInfo;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.BeanUtils;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
 import java.sql.Clob;
 import java.sql.SQLException;
-import java.util.Date;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 @Slf4j
 @Service
 public class ParamChangeServiceImpl implements ParamChangeService {
+    @Value("${commom.glxt.url}")
+    private String glxtUrl;
+
     @Resource
     private TpifCsxgjlbMapper tpifCsxgjlbMapper;
     @Resource
@@ -39,6 +46,43 @@ public class ParamChangeServiceImpl implements ParamChangeService {
     private CommonParamMapper commonParamMapper;
     @Resource
     private ParamColumnConfigMapper paramColumnConfigMapper;
+    @Resource
+    private TpifCsxjglbMapper tpifCsxjglbMapper;
+
+    @Override
+    public ResultModel selectParamChangeList(ParamChangeDto dto) {
+        PageHelper.startPage(dto.getPageNum(), dto.getPageSize());
+        if (dto.getOperationStatus() != null && StringUtils.isEmpty(dto.getOperationStatusList()) && StringUtils.isEmpty(dto.getOperationStatusListNot())) {
+            dto.setOperationStatusList(Arrays.asList(ParamChangeLogConstant.PARAM_CHANGE_LOG_OP_INVALID));
+        }
+        List<ParamChange> paramChangeList = tpifCsxjglbMapper.selectByDto(dto);
+        List<ParamChangeVo> vos = new ArrayList<>();
+        String compareVal = null;
+        Integer colorNum = 0;
+        for (ParamChange paramChange : paramChangeList) {
+            ParamChangeVo vo = new ParamChangeVo();
+            BeanUtils.copyProperties(paramChange, vo);
+            if (paramChange.getInstId() != null) {
+                vo.setWflink(glxtUrl + "ShowWorkflow?wfId=" + paramChange.getInstId());
+            }
+            // 设置颜色
+            String paramType = paramChange.getParamType() == null ? "null" : String.valueOf(paramChange.getParamType());
+            String prodId = paramChange.getProdId() == null ? "null" : String.valueOf(paramChange.getProdId());
+            String managerId = paramChange.getManagerId() == null ? "null" : String.valueOf(paramChange.getManagerId());
+            String institutionId = paramChange.getInstitutionId() == null ? "null" : String.valueOf(paramChange.getInstitutionId());
+            String serviceType = StringUtils.isEmpty(paramChange.getServiceType()) ? "null" : paramChange.getServiceType();
+            String keyParam = StringUtils.isEmpty(paramChange.getKeyParam()) ? "null" : paramChange.getKeyParam();
+            String tmpVal = paramType + prodId + managerId + institutionId + serviceType + keyParam;
+            if (compareVal == null || !compareVal.equals(tmpVal)) {
+                colorNum = colorNum == 4 ? 1 : colorNum + 1;
+            }
+            compareVal = tmpVal;
+            vo.setColor(colorNum);
+            vos.add(vo);
+        }
+        PageResult pageResult = PageUtils.getPageResult(new PageInfo<>(paramChangeList), vos);
+        return ResultModel.success(pageResult);
+    }
 
     /**
      * 参数还原校验
@@ -49,6 +93,31 @@ public class ParamChangeServiceImpl implements ParamChangeService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ResultModel checkRevertParam(ParamChangeDto dto) {
+        List<CheckCommonVo> resultList = new ArrayList<>();
+        List<Long> ids = buildRevertIds(dto);
+        if (ids.isEmpty()) {
+            return ResultModel.error("ID必填!");
+        }
+        for (Long id : ids) {
+            ResultModel result = checkSingleRevertParam(buildSingleDto(dto, id));
+            if (!result.isSuccess()) {
+                CheckCommonVo vo = new CheckCommonVo();
+                vo.setId(id);
+                vo.setStatus(ParamRevertStatusEnum.CHECK_FAIL.getCode());
+                vo.setContent(result.getMessage());
+                resultList.add(vo);
+                continue;
+            }
+            CheckCommonVo vo = (CheckCommonVo) result.getData();
+            if (vo != null) {
+                vo.setId(id);
+            }
+            resultList.add(vo);
+        }
+        return ResultModel.success(resultList);
+    }
+
+    private ResultModel checkSingleRevertParam(ParamChangeDto dto) {
         if (dto.getId() == null) {
             return ResultModel.error("ID必填!");
         }
@@ -72,9 +141,8 @@ public class ParamChangeServiceImpl implements ParamChangeService {
                 Map<String, Object> formatMap = new HashMap<>();
                 formatMap.put("tableName", paramChange.getTableName());
                 formatMap.put("columnId", paramChange.getTableId());
-                formatMap.put("columnName", paramChange.getTableId());
-                formatMap.put("cbbhzssbzbjzd", paramConfig.getCbhzbszbjzd());
-                commonParamMapper.getSubTableForMatVal(formatMap);
+                formatMap.put("columnName", paramConfig.getCbhzbsszbzjzd());
+                commonParamMapper.getSubTableFormatVal(formatMap);
                 Clob clob = (Clob) formatMap.get("val");
                 Clob displayClob = (Clob) formatMap.get("displayVal");
                 String curData = null;
@@ -120,20 +188,48 @@ public class ParamChangeServiceImpl implements ParamChangeService {
             }
         }
         if (StringUtils.isEmpty(content)) {
-            vo.setStatus(1);
+            vo.setStatus(ParamRevertStatusEnum.CHECK_PASS.getCode());
         } else {
-            vo.setStatus(2);
+            vo.setStatus(ParamRevertStatusEnum.NEED_CONFIRM.getCode());
             vo.setContent(content);
         }
         return ResultModel.success(vo);
     }
 
     /**
-     * 参数还原
+     * 批量参数还原
      *
      * @param dto 信息
      * @return 结果
      */
+    @Override
+    public ResultModel batchRevertParam(ParamChangeDto dto) {
+        List<CheckCommonVo> resultList = new ArrayList<>();
+        List<Long> ids = buildRevertIds(dto);
+        if (ids.isEmpty()) {
+            return ResultModel.error("ID必填!");
+        }
+        for (Long id : ids) {
+            CheckCommonVo vo = new CheckCommonVo();
+            vo.setId(id);
+            try {
+                ResultModel result = revertParam(buildSingleDto(dto, id));
+                if (result.isSuccess()) {
+                    vo.setStatus(ParamRevertStatusEnum.CHECK_PASS.getCode());
+                } else {
+                    vo.setStatus(ParamRevertStatusEnum.CHECK_FAIL.getCode());
+                    vo.setContent(result.getMessage());
+                }
+            } catch (Exception e) {
+                log.error("参数留痕-批量参数还原失败，id={}", id, e);
+                vo.setStatus(ParamRevertStatusEnum.CHECK_FAIL.getCode());
+                vo.setContent(StringUtils.isEmpty(e.getMessage()) ? "操作失败!" : e.getMessage());
+            }
+            resultList.add(vo);
+        }
+        return ResultModel.success(resultList);
+    }
+
     @Override
     @Transactional(rollbackFor = Exception.class)
     public ResultModel revertParam(ParamChangeDto dto) {
@@ -161,12 +257,12 @@ public class ParamChangeServiceImpl implements ParamChangeService {
         // 处理子表
         if (paramConfig.getSjblx() != null && paramConfig.getSjblx() == 2L) {
             // 删除子表记录
-            int i = commonParamMapper.deleteParam(paramChange.getTableName(), paramConfig.getCbhzbszbjzd(),
+            int i = commonParamMapper.deleteParam(paramChange.getTableName(), paramConfig.getCbhzbsszbzjzd(),
                     String.valueOf(paramChange.getTableId()));
             if (i < 0) {
                 try {
                     log.error("参数留痕-子表参数还原-子表删除失败，dto={}, tableName={}, Cbhzssbzbjzd={}, TableId={}",
-                            JSON.marshal(dto), paramChange.getTableName(), paramConfig.getCbhzbszbjzd(),
+                            JSON.marshal(dto), paramChange.getTableName(), paramConfig.getCbhzbsszbzjzd(),
                             String.valueOf(paramChange.getTableId()));
                 } catch (Exception e) {
                     e.printStackTrace();
@@ -204,7 +300,7 @@ public class ParamChangeServiceImpl implements ParamChangeService {
                         }
                     }
 
-                    if (map.keySet().stream().noneMatch(x -> x.toUpperCase().equals(paramConfig.getCbhzbszbjzd().toUpperCase()))) {
+                    if (map.keySet().stream().noneMatch(x -> x.toUpperCase().equals(paramConfig.getCbhzbsszbzjzd().toUpperCase()))) {
                         try {
                             log.error("参数留痕-子表参数还原-子表关联主表字段未配置，dto={}", JSON.marshal(dto));
                         } catch (Exception e) {
@@ -274,5 +370,24 @@ public class ParamChangeServiceImpl implements ParamChangeService {
         }
 
         return ResultModel.success();
+    }
+
+    private List<Long> buildRevertIds(ParamChangeDto dto) {
+        Set<Long> idSet = new LinkedHashSet<>();
+        if (!CollectionUtils.isEmpty(dto.getIds())) {
+            for (Long id : dto.getIds()) {
+                if (id != null) {
+                    idSet.add(id);
+                }
+            }
+        }
+        return new ArrayList<>(idSet);
+    }
+
+    private ParamChangeDto buildSingleDto(ParamChangeDto dto, Long id) {
+        ParamChangeDto singleDto = new ParamChangeDto();
+        singleDto.setId(id);
+        singleDto.setUpdateBy(dto.getUpdateBy());
+        return singleDto;
     }
 }
