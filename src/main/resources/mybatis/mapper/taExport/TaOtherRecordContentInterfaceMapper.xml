@@ -1,0 +1,86 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.citics.glxt.taExport.mapper.TaOtherRecordContentInterfaceMapper">
+
+    <!-- 通用查询映射结果 -->
+    <resultMap id="BaseResultMap" type="com.citics.glxt.taExport.domain.TaOtherRecordContentInterface">
+        <id column="ID" property="id" />
+        <result column="TEMP_NAME" property="tempName" />
+        <result column="TA_NAME" property="taName" />
+        <result column="CONTENT" property="content" />
+        <result column="SQL" property="sql" />
+        <result column="CREATE_TIME" property="createTime" />
+        <result column="TPIF_QTLXTZ_ID" property="tpifQtlxtzId" />
+        <result column="TA_SUB_NAME" property="taSubName" />
+        <result column="TA_SUB_NO" property="taSubNo" />
+    </resultMap>
+
+    <!-- 通用查询结果列 -->
+    <sql id="Base_Column_List">
+        ID, TEMP_NAME, TA_NAME, TA_SUB_NAME, TA_SUB_NO, CONTENT, SQL, CREATE_TIME, TPIF_QTLXTZ_ID
+    </sql>
+
+    <insert id="addBatch" parameterType="java.util.List" useGeneratedKeys="false">
+        insert into TPIF_QTLXTZ_JKDCNR
+        (
+        ID,
+        TEMP_NAME,
+        TA_NAME,
+        TA_SUB_NAME,
+        TA_SUB_NO,
+        CONTENT,
+        SQL,
+        CREATE_TIME,
+        TPIF_QTLXTZ_ID
+        )
+        select
+        SEQ_TPIF_QTLXTZ_JKDCNR.NEXTVAL ID,
+        t.TEMP_NAME,
+        t.TA_NAME,
+        t.TA_SUB_NAME,
+        t.TA_SUB_NO,
+        t.CONTENT,
+        t.SQL,
+        t.CREATE_TIME,
+        t.TPIF_QTLXTZ_ID
+        from (
+        <foreach collection="list" item="item" separator="union all">
+            select
+            ${item.tempName} TEMP_NAME,
+            #{item.taName,jdbcType=VARCHAR} TA_NAME,
+            #{item.taSubName,jdbcType=VARCHAR} TA_SUB_NAME,
+            #{item.taSubNo} TA_SUB_NO,
+            #{item.content,jdbcType=VARCHAR} CONTENT,
+            #{item.sql,jdbcType=VARCHAR} SQL,
+            #{item.createTime,jdbcType=TIMESTAMP} CREATE_TIME,
+            ${item.tpifQtlxtzId} TPIF_QTLXTZ_ID
+            from dual
+        </foreach>
+        ) t
+    </insert>
+
+    <delete id="delete" parameterType="com.citics.glxt.taExport.model.dto.TaOtherRecordContentInterfaceDto">
+        delete from TPIF_QTLXTZ_JKDCNR
+        <where>
+            <if test="id != null ">
+                and ID = #{id}
+            </if>
+            <if test="ids != null ">
+                and ID in
+                <foreach collection="ids" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+            <if test="tpifQtlxtzId != null ">
+                and TPIF_QTLXTZ_ID = #{tpifQtlxtzId}
+            </if>
+            <if test="tpifQtlxtzIds != null ">
+                and TPIF_QTLXTZ_ID in
+                <foreach collection="tpifQtlxtzIds" item="item" separator="," open="(" close=")">
+                    #{item}
+                </foreach>
+            </if>
+        </where>
+    </delete>
+
+</mapper>

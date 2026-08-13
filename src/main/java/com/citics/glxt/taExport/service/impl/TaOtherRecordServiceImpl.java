@@ -1,0 +1,280 @@
+package com.citics.glxt.taExport.service.impl;
+
+import cn.hutool.core.util.ObjectUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
+import com.baomidou.mybatisplus.extension.service.impl.ServiceImpl;
+import com.citics.glxt.common.factory.PageFactory;
+import com.citics.glxt.common.json.JSON;
+import com.citics.glxt.common.page.PageResult;
+import com.citics.glxt.common.page.PageResultCommon;
+import com.citics.glxt.common.utils.date.DateUtils;
+import com.citics.glxt.common.utils.page.PageUtils;
+import com.citics.glxt.common.utils.service.ServiceUtil;
+import com.citics.glxt.taExport.domain.TaOtherRecord;
+import com.citics.glxt.taExport.mapper.TaOtherRecordMapper;
+import com.citics.glxt.taExport.model.dto.TaOtherRecordContentExcelDto;
+import com.citics.glxt.taExport.model.dto.TaOtherRecordContentInterfaceDto;
+import com.citics.glxt.taExport.model.dto.TaOtherRecordDto;
+import com.citics.glxt.taExport.service.TaOtherRecordContentExcelService;
+import com.citics.glxt.taExport.service.TaOtherRecordContentInterfaceService;
+import com.citics.glxt.taExport.service.TaOtherRecordService;
+import com.github.pagehelper.util.StringUtil;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.CollectionUtils;
+
+import javax.annotation.Resource;
+import java.util.*;
+
+import static com.citics.glxt.common.constants.TaExportEnumConstant.TA_EXPORT_SYNC_STATUS_YES;
+
+@Service
+public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, TaOtherRecord> implements TaOtherRecordService {
+
+    @Resource
+    private TaOtherRecordContentExcelService taOtherRecordContentExcelService;
+
+    @Resource
+    private TaOtherRecordContentInterfaceService taOtherRecordContentInterfaceService;
+
+
+    @Override
+    public TaOtherRecord getOne(Long id) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(TaOtherRecord::getId, id);
+        return this.getOne(wrapper);
+    }
+
+    @Override
+    public List<TaOtherRecord> list(TaOtherRecordDto dto, boolean asc) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
+        if (asc) {
+            wrapper.orderByAsc(TaOtherRecord::getId);
+        } else {
+            wrapper.orderByDesc(TaOtherRecord::getId);
+        }
+        return this.list(wrapper);
+    }
+
+    @Override
+    public String display(TaOtherRecordDto dto) {
+        List<String> checkResultList = dto.getCheckResultList();
+        LinkedHashMap<String, List<LinkedHashMap<String, Object>>> displayMap = new LinkedHashMap<>();
+        List<TaOtherRecord> poList = list(dto, true);
+
+        for (TaOtherRecord po : poList) {
+            LinkedHashMap<String, List<LinkedHashMap<String, Object>>> taSubDisplayMap = new LinkedHashMap<>();
+            try {
+                taSubDisplayMap = JSON.unmarshal(po.getContent(), LinkedHashMap.class);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+
+            for (String taSubInterface : taSubDisplayMap.keySet()) {
+                List<LinkedHashMap<String, Object>> rowList = taSubDisplayMap.get(taSubInterface);
+                ListIterator<LinkedHashMap<String, Object>> it = rowList.listIterator();
+                while (it.hasNext()) {
+                    LinkedHashMap<String, Object> columnMap = it.next();
+                    LinkedHashMap<String, Object> newMap = new LinkedHashMap<>();
+                    newMap.put("同步状态", ServiceUtil.getCommonService().convertByDicExp(String.valueOf(po.getTbzt()), "TBZT"));
+                    newMap.put("同步时间", po.getTbsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getTbsj()));
+                    newMap.putAll(columnMap);
+                    newMap.put("ID", po.getId());
+                    newMap.put("生成时间", po.getScsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getScsj()));
+                    it.set(newMap);
+
+                    if (columnMap.containsKey("核对结果") && !CollectionUtils.isEmpty(checkResultList)) {
+                        String checkResultTmp = ObjectUtil.isEmpty(columnMap.get("核对结果")) ? null : (String) columnMap.get("核对结果");
+                        if (StringUtil.isEmpty(checkResultTmp) || !checkResultList.contains(checkResultTmp)) {
+                            it.remove();
+                        }
+                    }
+                }
+
+                if (displayMap.containsKey(taSubInterface)) {
+                    displayMap.get(taSubInterface).addAll(rowList);
+                } else {
+                    displayMap.put(taSubInterface, rowList);
+                }
+            }
+        }
+
+        String rs = null;
+        try {
+            rs = JSON.marshal(displayMap);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return rs;
+    }
+
+    @Override
+    public PageResultCommon displayPage(TaOtherRecordDto dto) {
+        List<String> checkResultList = dto.getCheckResultList();
+        LinkedHashMap<String, List<LinkedHashMap<String, Object>>> displayMap = new LinkedHashMap<>();
+        PageResult pr = page(dto);
+        List<TaOtherRecord> poList = (List<TaOtherRecord>) pr.getContent();
+
+        for (TaOtherRecord po : poList) {
+            LinkedHashMap<String, List<LinkedHashMap<String, Object>>> taSubDisplayMap = new LinkedHashMap<>();
+            try {
+                taSubDisplayMap = JSON.unmarshal(po.getContent(), LinkedHashMap.class);
+            } catch (Exception e) {
+                e.printStackTrace();
+            }
+
+            for (String taSubInterface : taSubDisplayMap.keySet()) {
+                List<LinkedHashMap<String, Object>> rowList = taSubDisplayMap.get(taSubInterface);
+                Iterator<LinkedHashMap<String, Object>> it = rowList.iterator();
+                while (it.hasNext()) {
+                    Map<String, Object> columnMap = it.next();
+                    columnMap.put("ID", po.getId());
+                    columnMap.put("生成时间", po.getScsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getScsj()));
+                    columnMap.put("同步状态", ServiceUtil.getCommonService().convertByDicExp(String.valueOf(po.getTbzt()), "TBZT"));
+                    columnMap.put("同步时间", po.getTbsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getTbsj()));
+
+                    if (columnMap.containsKey("核对结果") && !CollectionUtils.isEmpty(checkResultList)) {
+                        String checkResultTmp = ObjectUtil.isEmpty(columnMap.get("核对结果")) ? null : (String) columnMap.get("核对结果");
+                        if (StringUtil.isEmpty(checkResultTmp) || !checkResultList.contains(checkResultTmp)) {
+                            it.remove();
+                        }
+                    }
+                }
+
+                if (displayMap.containsKey(taSubInterface)) {
+                    displayMap.get(taSubInterface).addAll(rowList);
+                } else {
+                    displayMap.put(taSubInterface, rowList);
+                }
+            }
+        }
+
+        PageResultCommon rs = new PageResultCommon();
+        rs.setPageNum(pr.getPageNum());
+        rs.setPageSize(pr.getPageSize());
+        rs.setTotalPages(pr.getTotalPages());
+        rs.setTotalSize(pr.getTotalSize());
+        try {
+            rs.setContent(JSON.marshal(displayMap));
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+        return rs;
+    }
+
+    @Override
+    public PageResult page(TaOtherRecordDto dto) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
+        wrapper.orderByDesc(TaOtherRecord::getId);
+        return PageUtils.getPageResult(this.page(PageFactory.jsonPage(dto.getPageNum(), dto.getPageSize()), wrapper));
+    }
+
+    @Override
+    public void add(TaOtherRecord po) {
+        this.save(po);
+    }
+
+    @Override
+    public void addBatch(List<TaOtherRecord> poList) {
+        this.saveBatch(poList);
+    }
+
+    @Override
+    public void update(TaOtherRecord po) {
+        this.updateById(po);
+    }
+
+    @Override
+    public void updateBatch(List<TaOtherRecord> poList) {
+        this.updateBatchById(poList);
+    }
+
+    @Override
+    public void updateSyncStatus(List<Long> ids, Long tbr) {
+        LambdaUpdateWrapper<TaOtherRecord> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.in(TaOtherRecord::getId, ids)
+                .set(TaOtherRecord::getTbzt, TA_EXPORT_SYNC_STATUS_YES)
+                .set(TaOtherRecord::getTbsj, new Date())
+                .setSql("LSTBQK = LSTBQK || '同步人：" + tbr + "，同步时间：" + DateUtils.getTime() + "'");
+        this.update(null, wrapper);
+    }
+
+    @Override
+    public void recoverStatus(List<Long> ids, Long tbzt) {
+        LambdaUpdateWrapper<TaOtherRecord> wrapper = new LambdaUpdateWrapper<>();
+        wrapper.in(TaOtherRecord::getId, ids)
+                .set(TaOtherRecord::getTbzt, tbzt)
+                .set(TaOtherRecord::getTbsj, null);
+        this.update(null, wrapper);
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void delete(TaOtherRecordDto dto) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
+        List<TaOtherRecord> deletePoList = this.list(wrapper);
+        for (int i = 0; i < deletePoList.size(); i += 200) {
+            List<Long> deleteIdsSub = new ArrayList<>();
+            for (int j = i; j < Math.min(i + 200, deletePoList.size()); j++) {
+                deleteIdsSub.add(deletePoList.get(j).getId());
+            }
+            TaOtherRecordContentInterfaceDto deleteInterfaceDto = new TaOtherRecordContentInterfaceDto();
+            deleteInterfaceDto.setTpifQtlxtzIds(deleteIdsSub);
+            taOtherRecordContentInterfaceService.deleteMapper(deleteInterfaceDto);
+
+            TaOtherRecordContentExcelDto deleteExcelDto = new TaOtherRecordContentExcelDto();
+            deleteExcelDto.setTpifQtlxtzIds(deleteIdsSub);
+            taOtherRecordContentExcelService.deleteMapper(deleteExcelDto);
+        }
+        this.remove(wrapper);
+    }
+
+    private LambdaQueryWrapper<TaOtherRecord> getWrapper(TaOtherRecordDto dto) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = new LambdaQueryWrapper<>();
+        if (ObjectUtil.isNotNull(dto)) {
+            if (ObjectUtil.isNotEmpty(dto.getId())) {
+                wrapper.eq(TaOtherRecord::getId, dto.getId());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getIds())) {
+                wrapper.in(TaOtherRecord::getId, dto.getIds());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getMbsscd())) {
+                wrapper.eq(TaOtherRecord::getMbsscd, dto.getMbsscd());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getMbmc())) {
+                wrapper.eq(TaOtherRecord::getMbmc, dto.getMbmc());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getTbfs())) {
+                wrapper.eq(TaOtherRecord::getTbfs, dto.getTbfs());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getYwrq())) {
+                wrapper.apply("TO_CHAR(YWRQ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getYwrq()) + "'");
+            }
+            if (ObjectUtil.isNotEmpty(dto.getScsj())) {
+                wrapper.apply("TO_CHAR(SCSJ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getScsj()) + "'");
+            }
+            if (ObjectUtil.isNotEmpty(dto.getTbsj())) {
+                wrapper.apply("TO_CHAR(TBSJ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getTbsj()) + "'");
+            }
+            if (ObjectUtil.isNotEmpty(dto.getTbzt())) {
+                wrapper.eq(TaOtherRecord::getTbzt, dto.getTbzt());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getTbztList())) {
+                wrapper.in(TaOtherRecord::getTbzt, dto.getTbztList());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getTbztNotIn())) {
+                wrapper.notIn(TaOtherRecord::getTbzt, dto.getTbztNotIn());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getUniqueKey())) {
+                wrapper.like(TaOtherRecord::getUniqueKey, dto.getUniqueKey());
+            }
+            if (ObjectUtil.isNotEmpty(dto.getQspcList())) {
+                wrapper.in(TaOtherRecord::getTaClearTime, dto.getQspcList());
+            }
+        }
+        return wrapper;
+    }
+
+}
+
