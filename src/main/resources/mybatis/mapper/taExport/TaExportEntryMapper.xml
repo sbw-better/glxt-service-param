@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="com.citics.glxt.taExport.mapper.TaExportEntryMapper">
+
+    <select id="tradeCalendarProdStatus" parameterType="com.citics.glxt.taExport.model.dto.TradeCalendarProdStatusDto" resultType="com.citics.glxt.taExport.entity.TradeCalendarProdStatus">
+        SELECT
+            OPENING_DAY OPENING_DAY,
+            PROD_CODE PROD_CODE,
+            --PROD_STATUS PROD_STATUS
+            DECODE(PROD_STATUS, '正常开放', 0, '暂停申购', 5, '暂停赎回', 6) PROD_STATUS
+        FROM
+            (
+                SELECT
+                    TO_CHAR(T.RQ, 'YYYYMMDD') OPENING_DAY,
+                    FJCP.CPDM PROD_CODE,
+                    CASE WHEN INSTR(T.YWLXS, ',7,')>0 AND (INSTR(T.YWLXS, ',23,')>0 OR INSTR(T.YWLXS, ',24,')>0 OR INSTR(T.YWLXS, ',8,')) THEN '正常开放'
+                         WHEN INSTR(T.YWLXS, ',7,')>0 AND (INSTR(T.YWLXS, ',23,')>0 OR INSTR(T.YWLXS, ',24,')>0 OR INSTR(T.YWLXS, ',8,')) THEN '暂停申购'
+                         WHEN INSTR(T.YWLXS, ',7,')>0 AND (INSTR(T.YWLXS, ',23,')=0 OR INSTR(T.YWLXS, ',24,')>0 OR INSTR(T.YWLXS, ',8,')) THEN '暂停赎回'
+                         ELSE NULL
+                        END PROD_STATUS
+                FROM
+                    (
+                        SELECT
+                            RQ,
+                            CPD,
+                            ','||WM_CONCAT(YWLX)||',' YWLXS
+                        FROM
+                            TPIF_JYRL RL
+                        WHERE
+                            EXISTS (
+                                SELECT 1 FROM TPIF_CPQTJGKYS WHERE CPID = RL.CPID AND JGFL = 1 AND ZT = 1 AND JGKID = #{broker,jdbcType=DECIMAL}
+                            )
+                          AND EXISTS (
+                            SELECT 1 FROM TPIF_CPQTJGKYS WHERE CPID = RL.CPID AND JGFL = 6 AND ZT = 1 AND JGKID = 1 AND INSTR(FWNR,2)>0
+                        )
+                          AND RL.SHTGGZJL IS NOT NULL
+                          AND RL.YWLX IN (7,8,23,24)
+                          AND TO_CHAR(RL.RQ, 'YYYYMMDD') >= TO_CHAR(SYSDATE, 'YYYYMMDD')
+                          AND TO_CHAR(SYSDATE, 'YYYY')||'1231' >= TO_CHAR(RL.RQ, 'YYYYMMDD')
+                          AND RL.YWZT=1
+                        GROUP BY RQ, CPD
+                    )T
+                        LEFT JOIN TPIF_CPDM CP ON CP.ID = T.CPID
+                        LEFT JOIN TPIF_CPYZXX YZ ON YZ.CPID = T.CPID OR YZ.FJJJDYMJMC = T.CPID
+                        LEFT JOIN TPIF_CPDM FJCP ON FJCP.ID = YZ.CPID
+                WHERE
+                    CP.CPDM IS NOT NULL
+                  AND FJCP.CPDM IS NOT NULL
+                  AND
+                    (
+                        YZ.CPID = T.CPID AND (CP.JJFXZT IS NULL OR CP.JJFXZT NOT IN (9,10,24))
+                            OR
+                        YZ.FJJJDYMJMC = T.CPID AND (CP.JJFXZT IS NULL OR CP.JJFXZT NOT IN (9)) AND (FJCP.JJFXZT IS NULL OR FJCP.JJFXZT NOT IN (3,5,9,10,24))
+                        )
+                  AND FUNC_GET_CPLX(CP.GLR,CP.ID,CP.CPLX)=1
+            )
+        ORDER BY PROD_CODE, OPENING_DAY
+    </select>
+
+    <select id="selectTaSellerSendConf" parameterType="com.citics.glxt.taExport.model.dto.TaSellerSendConfDto" resultType="com.citics.glxt.taExport.domain.TaSellerSendConf">
+        SELECT ID, SELLER_CODE, SELLER_NAME, FILE_FORMAT, SZT_PATH, OK_SWITCH
+        FROM T_TA_SELLER_SEND_CONF
+        <where>
+            <if test="id != null">
+                and ID = #{id,jdbcType=DECIMAL}
+            </if>
+            <if test="sellerCode != null and sellerCode != ''">
+                and SELLER_CODE = #{sellerCode,jdbcType=VARCHAR}
+            </if>
+            <if test="fileFormatSingle != null">
+                and INSTR(';'||FILE_FORMAT||';', ';'||#{fileFormatSingle,jdbcType=DECIMAL}||';')>0
+            </if>
+            <if test="fileFormatFlag != null">
+                and (
+                #{fileFormatFlag,jdbcType=DECIMAL}=1 and FILE_FORMAT is not null
+                or
+                #{fileFormatFlag,jdbcType=DECIMAL}=0 and FILE_FORMAT is null
+                )
+            </if>
+        </where>
+    </select>
+
+    <select id="selectTradeCalendarProdStatus" parameterType="java.lang.Long" resultType="com.citics.glxt.taExport.entity.TradeCalendarProdStatus">
+        SELECT
+            PROD_CODE,
+            OPENING_DAY,
+            PROD_STATUS
+        FROM
+            T_TA_SELLER_Q7_RES
+        WHERE
+            CONFIG_ID = #{configId,jdbcType=DECIMAL}
+        ORDER BY PROD_CODE, OPENING_DAY
+    </select>
+
+</mapper>

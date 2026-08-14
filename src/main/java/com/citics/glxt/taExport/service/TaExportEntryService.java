@@ -96,13 +96,13 @@ public interface TaExportEntryService {
 
     *//**
      * TA代销交易日历预设基金状态Q7文件传送深证通
-     *//*
+     */
     String tradeCalendarProdStatusSwitch(Long broker);
 
-    *//**
+    /**
      * TA代销交易日历预设基金状态Q7文件传送深证通
-     *//*
-    void taQ7FileGenerateAndSend();*/
+     */
+    void taQ7FileGenerateAndSend();
 
     /**
      * TA其他类型台账-生成台账前的check方法

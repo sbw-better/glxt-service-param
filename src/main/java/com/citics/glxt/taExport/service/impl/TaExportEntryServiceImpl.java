@@ -1,16 +1,26 @@
 package com.citics.glxt.taExport.service.impl;
 
 import cn.hutool.core.util.ObjectUtil;
+import com.citics.glxt.common.constants.CommonEnumConstant;
+import com.citics.glxt.common.constants.DeptConstant;
+import com.citics.glxt.common.constants.TaExportEnumConstant;
 import com.citics.glxt.common.json.JSON;
 import com.citics.glxt.common.mapper.CommonMapper;
+import com.citics.glxt.common.poi.MultiExcelUtil;
 import com.citics.glxt.common.poi.MultiExcelWithListUtil;
+import com.citics.glxt.common.poi.TxtUtil;
+import com.citics.glxt.common.service.CommonService;
 import com.citics.glxt.common.utils.date.DateUtils;
+import com.citics.glxt.common.utils.file.FtpUtil;
+import com.citics.glxt.common.utils.file.ToolUtil;
 import com.citics.glxt.common.utils.file.ZipUtil;
 import com.citics.glxt.common.utils.redis.RedisUtils;
 import com.citics.glxt.taExport.domain.*;
 import com.citics.glxt.taExport.entity.CommonRes;
 import com.citics.glxt.taExport.entity.MasterfeederFundScheme;
 import com.citics.glxt.taExport.entity.TaCommonRequest;
+import com.citics.glxt.taExport.entity.TradeCalendarProdStatus;
+import com.citics.glxt.taExport.mapper.TaExportEntryMapper;
 import com.citics.glxt.taExport.model.dto.*;
 import com.citics.glxt.taExport.service.*;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,18 +28,60 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import javax.annotation.Resource;
+import java.io.File;
+import java.io.IOException;
 import java.util.*;
+import java.util.stream.Collectors;
 
 import static com.citics.glxt.common.constants.TaExportEnumConstant.*;
 
 @Slf4j
 @Service
 public class TaExportEntryServiceImpl implements TaExportEntryService {
+
+    // 深证通ftp地址
+    @Value("${common.ftp.szt.host}")
+    private String sztFtpHost;
+
+    @Value("${common.ftp.szt.port}")
+    private String sztFtpPort;
+
+    @Value("${common.ftp.szt.username}")
+    private String sztFtpUsername;
+
+    @Value("${common.ftp.szt.password}")
+    private String sztFtpPassword;
+
+    @Value("${common.file.szt.broker_158.file_path}")
+    private String sztFtpPath158;
+
+    @Value("${common.file.szt.broker_158.file_type}")
+    private String sztFtpType158;
+
+    @Value("${common.file.szt.broker_525.file_path}")
+    private String sztFtpPath525;
+
+    @Value("${common.file.szt.broker_525.file_type}")
+    private String sztFtpType525;
+
+    @Value("${common.file.szt.broker_675.file_path}")
+    private String sztFtpPath675;
+
+    @Value("${common.file.szt.broker_675.file_type}")
+    private String sztFtpType675;
+
+    @Value("${common.file.project.ftp}")
+    private String ftpDir;
+
+    @Value("${common.ta.config.thread_num}")
+    private int threadCount;
+
 
     @Resource
     private TaExportService taExportService;
@@ -47,6 +99,10 @@ public class TaExportEntryServiceImpl implements TaExportEntryService {
     private TaExportTemplateConfigService taExportTemplateConfigService;
     @Resource
     private CommonMapper commonMapper;
+    @Resource
+    private TaExportEntryMapper taExportEntryMapper;
+    @Resource
+    private CommonService commonService;
 
     @Resource
     RedisUtils redisUtils;
@@ -566,6 +622,157 @@ public class TaExportEntryServiceImpl implements TaExportEntryService {
         return null;
     }
 
+    /**
+     * TA代销交易日历预设基金状态Q7文件传送深圳通
+     */
+    @Override
+    public void taQ7FileGenerateAndSend() {
+
+        // 获取发送配置（文件类型必须配置才可查出）
+        TaSellerSendConfDto sellerConfDto = new TaSellerSendConfDto();
+        sellerConfDto.setFileFormatFlag(CommonEnumConstant.COMMON_YES);
+        List<TaSellerSendConf> sellerConfList = taExportEntryMapper.selectTaSellerSendConf(sellerConfDto);
+
+        // 开启深圳通FTP连接
+        FtpUtil ftpUtil = FtpUtil.create(sztFtpHost, Integer.parseInt(sztFtpPort), "UTF-8");
+        ftpUtil.connect(sztFtpUsername, sztFtpPassword);
+
+        // 生成Q7文件
+        for (TaSellerSendConf sellerConf : sellerConfList) {
+            List<TradeCalendarProdStatus> tradeCalendarProdStatusList = taExportEntryMapper.selectTradeCalendarProdStatus(sellerConf.getId());
+            if (StringUtils.isEmpty(tradeCalendarProdStatusList)) {
+                continue;
+            }
+
+            String sellerCode = sellerConf.getSellerCode();
+            String sztPath = sellerConf.getSztPath();
+            Long okSwitch = sellerConf.getOkSwitch();
+
+            /**
+             * 获取文件类型，文件类型为多选，目前包括TXT和XLSX
+             * 根据TA数据交换协议，TXT就是接口格式，用接口传输的话，除了生成Q7文件，还需要修改索引文件
+             */
+            /*List<Long> fileFormatList = Arrays.stream(sellerConf.getFileFormat().split(";")).filter(StringUtils::isNotEmpty).map(Long::valueOf)
+                    .collect(Collectors.toList());*/
+            List<Long> fileFormatList = Arrays.stream(sellerConf.getFileFormat().split(";"))
+                    .filter(s -> !StringUtils.isEmpty(s))
+                    .map(Long::valueOf)
+                    .collect(Collectors.toList());
+
+            for (Long fileFormat : fileFormatList) {
+                if (!fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_TXT) &&
+                        !fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_XLSX)) {
+                    continue;
+                }
+
+                String fileName = taQ7FileGenerate(sellerCode, tradeCalendarProdStatusList, fileFormat);
+                if (StringUtils.isEmpty(fileName)) {
+                    throw new RuntimeException("创建文件失败！");
+                }
+
+                String src = ToolUtil.getDownloadPath() + fileName;
+                String dstSztFileName = fileName.substring(fileName.indexOf("_") + 1).replace(".txt", ".TXT");
+
+                //上传文档到本地服务器做备份
+                String dst = ftpDir + "ta/q7/" + sztPath + "/" + DateUtils.dateTime() + "/";
+                if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_TXT)) {
+                    dst = dst + "FundDay/" + dstSztFileName;
+                } else if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_XLSX)) {
+                    dst = dst + dstSztFileName;
+                }
+
+                Boolean res = commonService.sftpUpload(src, dst, "GBK");
+                if (!res) {
+                    throw new RuntimeException("SFTP上传失败！");
+                }
+
+                /**
+                 * 发送到深圳通FTP
+                 * 若想发送文件到深圳通，需要同时上传文件名+.ok文件，定时扫描到对应的OK文件后才会真正发送
+                 * ok文件不需要有任何内容
+                 */
+                File okFile = new File(src + ".ok");
+                try {
+                    okFile.createNewFile();
+                } catch (IOException e) {
+                    e.printStackTrace();
+                    throw new RuntimeException("创建ok文件失败！");
+                }
+
+                // 确定发送位置，TXT接口格式需放在FundDay中
+                String dstSzt = "/send/" + sztPath + "/" + DateUtils.dateTime() + "/";
+                if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_TXT)) {
+                    dstSzt = dstSzt + "FundDay/" + dstSztFileName;
+                } else if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_XLSX)) {
+                    dstSzt = dstSzt + dstSztFileName;
+                }
+
+                // TXT接口格式还需要处理索引文件
+                if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_TXT)) {
+                    try {
+                        // 处理索引文件
+                        String indexName = "OFJ_S5_" + sellerCode + "_" + DateUtils.dateTime() + ".TXT";
+                        String dstSztIndex = "/send/" + sztPath + "/" + DateUtils.dateTime() + "/FundDay/" + indexName;
+                        if (ftpUtil.existFile(dstSztIndex)) {
+                            String srcIndex = ToolUtil.getDownloadPath() + indexName;
+                            res = ftpUtil.download(dstSztIndex, srcIndex);
+                            if (!res) {
+                                throw new RuntimeException("下载索引文件失败！");
+                            }
+
+                            // 检查索引文件中是否已经包含Q7
+                            if (!TxtUtil.findFileContent(srcIndex, dstSztFileName)) {
+                                // 备份索引文件
+                                res = commonService.sftpUpload(srcIndex, ftpDir + "ta/q7/" + sztPath + "/" + DateUtils.dateTime() + "/FundDay/" + indexName,
+                                        "GBK");
+                                if (!res) {
+                                    throw new RuntimeException("SFTP上传失败！");
+                                }
+
+                                // 修改索引文件内容，增加Q7文件标识
+                                TxtUtil.modifyFileContent(srcIndex, DateUtils.dateTime(), 100, null);
+                                TxtUtil.modifyFileContent(srcIndex, "OFDCFEND", 2, dstSztFileName);
+                                res = ftpUtil.upload(srcIndex, dstSztIndex);
+                                if (!res) {
+                                    throw new RuntimeException("FTP索引文件上传失败！");
+                                }
+
+                                // 若OK文件开关打开，则会上传OK文件，文件就会通过深圳通发送
+                                if (okSwitch.equals(COMMON_YES)) {
+                                    res = ftpUtil.upload(src + ".ok", dstSztIndex + ".ok");
+                                    if (!res) {
+                                        throw new RuntimeException("FTP索引文件上传ok文件失败！");
+                                    }
+                                }
+                            }
+                        }
+                    } catch (Exception e) {
+                        e.printStackTrace();
+                        throw new RuntimeException(e.getMessage());
+                    }
+                }
+
+                // 上传FTP
+                res = ftpUtil.upload(src, dstSzt);
+                if (!res) {
+                    throw new RuntimeException("FTP上传失败！");
+                }
+
+                // 若OK文件开关打开，则会上传OK文件，文件就会通过深圳通发送
+                if (okSwitch.equals(COMMON_YES)) {
+                    res = ftpUtil.upload(src + ".ok", dstSzt + ".ok");
+                    if (!res) {
+                        throw new RuntimeException("FTP上传ok文件失败！");
+                    }
+                }
+            }
+        }
+
+        // 关闭深圳通FTP连接
+        ftpUtil.closeConnect();
+    }
+
+
 
     @Override
     public List<MasterfeederFundScheme> fetchCheck(TaOtherRecordDto dto) throws Exception {
@@ -609,5 +816,213 @@ public class TaExportEntryServiceImpl implements TaExportEntryService {
         }
         return res;
     }
+
+    /**
+     * Q7文件生成TXT接口格式
+     */
+    private String taQ7FileGenerate(String sellerCode, List<TradeCalendarProdStatus> tradeCalendarProdStatusList, Long fileFormat) {
+        String fileName = null;
+
+        // 导出
+        if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_XLSX)) {
+            MultiExcelUtil excelUtil = MultiExcelUtil.init();
+            excelUtil.createSheet(tradeCalendarProdStatusList, "Sheet1", TradeCalendarProdStatus.class);
+            fileName = excelUtil.exportName("S5中信中证"+DateUtils.dateTimeNow("YYYY")+"年度开放日清单");
+        } else if (fileFormat.equals(TaExportEnumConstant.TA_SELLER_FILE_FORMAT_TXT)) {
+            ArrayList<String> list = new ArrayList<>();
+            list.add("OFDCFDAT");
+            list.add("21");
+            list.add("S5");
+            list.add(sellerCode);
+            list.add(DateUtils.dateTime());
+            list.add("999");
+            list.add("Q7");
+            list.add("S5");
+            list.add(sellerCode);
+            list.add("00000003");
+            list.add("TRANSACTIONDATE");
+            list.add("FUNDCODE");
+            list.add("FUNDSTATUS");
+            list.add(String.format("%08d", tradeCalendarProdStatusList.size()));
+            for (TradeCalendarProdStatus tradeCalendarProdStatus : tradeCalendarProdStatusList) {
+                list.add(tradeCalendarProdStatus.getOpeningDay()+tradeCalendarProdStatus.getProdCode()+tradeCalendarProdStatus.getProdStatus());
+            }
+            list.add("OFDCFEND");
+
+            fileName = "OFD_S5_"+sellerCode+"_"+DateUtils.dateTime()+"_Q7";
+            try {
+                fileName = TxtUtil.listToTxtByName(fileName, list);
+            } catch (IOException e) {
+                e.printStackTrace();
+                log.error("Q7文件生成TXT文件失败！销售商代码={}", sellerCode);
+                return null;
+            }
+        }
+        return fileName;
+    }
+
+
+    @Override
+    public String tradeCalendarProdStatusSwitch(Long brokerCode) {
+
+        String errMsg = null;
+        // 上海陆享158
+        if (brokerCode.equals(158L)) {
+            Long fileType = null;
+            if ("xlsx".equals(sztFtpType158)) {
+                fileType = CommonEnumConstant.FILE_XLSX;
+            } else if ("txt".equals(sztFtpType158)) {
+                fileType = CommonEnumConstant.FILE_TXT;
+            }
+            return tradeCalendarProdStatus(brokerCode, DeptConstant.DEPT_158_SHLX, sztFtpPath158, fileType);
+        }
+        // 永安期货525
+        else if (brokerCode.equals(525L)) {
+            errMsg = tradeCalendarProdStatus(brokerCode, DeptConstant.DEPT_525_YAQH, sztFtpPath525, CommonEnumConstant.FILE_XLSX);
+            String err = tradeCalendarProdStatus(brokerCode, DeptConstant.DEPT_525_YAQH, sztFtpPath525 + "FundDay/", CommonEnumConstant.FILE_TXT);
+            if (errMsg == null) {
+                errMsg = err;
+            }
+            return errMsg;
+        }
+        // 甬兴证券675
+        else if (brokerCode.equals(675L)) {
+            Long fileType = null;
+            if ("xlsx".equals(sztFtpType675)) {
+                fileType = CommonEnumConstant.FILE_XLSX;
+            } else if ("txt".equals(sztFtpType675)) {
+                fileType = CommonEnumConstant.FILE_TXT;
+            }
+            return tradeCalendarProdStatus(brokerCode, DeptConstant.DEPT_675_YXZQ, sztFtpPath675, fileType);
+        } else {
+            return "未开放该销售机构导出！";
+        }
+    }
+
+    /**
+     * TA代销交易日历预设基金状态Q7文件传送深证通
+     */
+    private String tradeCalendarProdStatus(Long brokerCode, Long broker, String ftpPath, Long fileType) {
+        TradeCalendarProdStatusDto tradeCalendarProdStatusDto = new TradeCalendarProdStatusDto();
+        tradeCalendarProdStatusDto.setBroker(broker);
+        List<TradeCalendarProdStatus> tradeCalendarProdStatusList = taExportEntryMapper.tradeCalendarProdStatus(tradeCalendarProdStatusDto);
+        if (!StringUtils.isEmpty(tradeCalendarProdStatusList)) {
+
+            String fileName = tradeCalendarGenerate(brokerCode, tradeCalendarProdStatusList, fileType);
+            if (StringUtils.isEmpty(fileName)) {
+                return "创建文件失败！";
+            }
+            String filePath = ToolUtil.getDownloadPath() + fileName;
+            File okFile = new File(filePath + ".ok");
+            try {
+                okFile.createNewFile();
+            } catch (IOException e) {
+                e.printStackTrace();
+                return "创建ok文件失败！";
+            }
+
+            //上传文档到服务器
+            if (!StringUtils.isEmpty(fileName)) {
+                FtpUtil ftpUtil = FtpUtil.create(sztFtpHost, Integer.parseInt(sztFtpPort), "UTF-8");
+                Boolean res = true;
+                res = ftpUtil.connect(sztFtpUsername, sztFtpPassword);
+                if (!res) {
+                    return "FTP连接失败！";
+                }
+                try {
+                    ftpPath = ftpPath.replace("${time}", DateUtils.dateTime());
+                    String dstName = fileName.substring(fileName.indexOf("_") + 1).replace(".txt", ".TXT");
+                    String dst = ftpPath + dstName;
+
+                    // 若为txt格式发送则还需生成索引文件
+                    if (fileType.equals(CommonEnumConstant.FILE_TXT)) {
+                        // Q7文件已经存在说明已经生成过索引文件
+                        if (!ftpUtil.existFile(dst)) {
+                            System.out.println(ftpUtil.existFile(dst));
+                            String indexFileName = "OFJ_S5_" + brokerCode + "_" + DateUtils.dateTime() + ".TXT";
+                            String indexFilePath = ftpPath + indexFileName;
+                            String indexLocalPath = ToolUtil.getDownloadPath() + indexFileName;
+
+                            res = ftpUtil.download(indexFilePath, indexLocalPath);
+                            if (!res) {
+                                return "FTP索引文件下载失败！";
+                            }
+                            TxtUtil.modifyFileContent(indexLocalPath, DateUtils.dateTime(), 100, null);
+                            TxtUtil.modifyFileContent(indexLocalPath, "OFDCFEND", 2, dstName);
+                            res = ftpUtil.upload(indexLocalPath, indexFilePath);
+                            if (!res) {
+                                return "FTP索引文件上传失败！";
+                            }
+                            res = ftpUtil.upload(filePath + ".ok", indexFilePath + ".ok");
+                            if (!res) {
+                                return "FTP索引文件上传ok文件失败！";
+                            }
+                        }
+                    }
+
+                    // 上传FTP
+                    res = ftpUtil.upload(filePath, dst);
+                    if (!res) {
+                        return "FTP上传失败！";
+                    }
+                    res = ftpUtil.upload(filePath + ".ok", dst + ".ok");
+                    if (!res) {
+                        return "FTP上传ok文件失败！";
+                    }
+                } catch (Exception e) {
+                    e.printStackTrace();
+                    return "FTP上传异常！";
+                } finally {
+                    ftpUtil.closeConnect();
+                }
+            }
+        }
+        return null;
+    }
+
+    /**
+     * Q7文件生成
+     */
+    private String tradeCalendarGenerate(Long brokerCode, List<TradeCalendarProdStatus> tradeCalendarProdStatusList, Long fileType) {
+        String fileName = null;
+
+        // 导出
+        if (fileType.equals(CommonEnumConstant.FILE_XLSX)) {
+            MultiExcelUtil excelUtil = MultiExcelUtil.init();
+            excelUtil.createSheet(tradeCalendarProdStatusList, "Sheet1", TradeCalendarProdStatus.class);
+            fileName = excelUtil.exportName("S5中信证" + DateUtils.dateTimeNow("YYYY") + "年度开放日清单");
+        } else if (fileType.equals(CommonEnumConstant.FILE_TXT)) {
+            ArrayList<String> list = new ArrayList<>();
+            list.add("OFDCFDAT");
+            list.add("21");
+            list.add("S5");
+            list.add(String.valueOf(brokerCode));
+            list.add(DateUtils.dateTime());
+            list.add("999");
+            list.add("Q7");
+            list.add("S5");
+            list.add(String.valueOf(brokerCode));
+            list.add("00000003");
+            list.add("TRANSACTIONDATE");
+            list.add("FUNDCODE");
+            list.add("FUNDSTATUS");
+            list.add(String.format("%08d", tradeCalendarProdStatusList.size()));
+            for (TradeCalendarProdStatus tradeCalendarProdStatus : tradeCalendarProdStatusList) {
+                list.add(tradeCalendarProdStatus.getOpeningDay() + tradeCalendarProdStatus.getProdCode() + tradeCalendarProdStatus.getProdStatus());
+            }
+            list.add("OFDCFEND");
+
+            fileName = "OFD_S5_" + brokerCode + "_" + DateUtils.dateTime() + "_Q7";
+            try {
+                fileName = TxtUtil.listToTxtByName(fileName, list);
+            } catch (IOException e) {
+                e.printStackTrace();
+                log.error("Q7文件生成TXT文件失败！销售商代码={}", brokerCode);
+                return null;
+            }
+        }
+        return fileName;
+    }
+
 
 }

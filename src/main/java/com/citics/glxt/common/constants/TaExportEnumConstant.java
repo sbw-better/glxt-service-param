@@ -96,4 +96,29 @@ public interface TaExportEnumConstant {
     // 托管行
     String TA_QUALITY_CONTROL_DEPT_CUSTODY_BANK = "3";
 
+    /**
+     * TA异步生成
+     */
+// 同步
+    Long TA_SELLER_FILE_FORMAT_TXT = 1L;
+    // 异步
+    Long TA_SELLER_FILE_FORMAT_XLSX = 2L;
+
+    /**
+     * TA参数类型
+     */
+// 1|数值
+    Long TA_FIELD_TYPE_DECIMAL = 1L;
+    // 2|单选
+    Long TA_FIELD_TYPE_DIC = 2L;
+    // 3|多选
+    Long TA_FIELD_TYPE_MULTI_DIC = 3L;
+    // 4|日期
+    Long TA_FIELD_TYPE_DATE = 4L;
+    // 5|日期+时间
+    Long TA_FIELD_TYPE_DATETIME = 5L;
+    // 6|字符
+    Long TA_FIELD_TYPE_VARCHAR = 6L;
+
+
 }
