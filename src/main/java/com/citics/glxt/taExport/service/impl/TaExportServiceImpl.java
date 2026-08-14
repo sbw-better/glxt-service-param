@@ -5,6 +5,7 @@ import com.alibaba.fastjson.JSONArray;
 import com.citics.glxt.common.json.JSON;
 import com.citics.glxt.common.mapper.CommonMapper;
 import com.citics.glxt.common.mapper.WorkDayMapper;
+import com.citics.glxt.common.sql.ApiStyleSqlExecutor;
 import com.citics.glxt.common.utils.date.DateUtils;
 import com.citics.glxt.taExport.domain.*;
 import com.citics.glxt.taExport.entity.TaCommonRequest;
@@ -38,6 +39,8 @@ public class TaExportServiceImpl implements TaExportService {
    private TaInterfaceService taInterfaceService;
    @Resource
    private CommonMapper commonMapper;
+   @Resource
+   private ApiStyleSqlExecutor apiStyleSqlExecutor;
    @Resource
    private TaExportTempNameConfigService taExportTempNameConfigService;
    @Resource
@@ -264,7 +267,7 @@ public class TaExportServiceImpl implements TaExportService {
 
                 // 判断启用条件是否满足
                 if (!StringUtils.isEmpty(conf.getQytj())) {
-                    Long cnt = commonMapper.selectLong(decodeOtherSql(conf.getQytj(), bizDate, clearTime));
+                    Long cnt = selectLongByApiStyle(decodeOtherSql(conf.getQytj(), bizDate, clearTime));
                     if (cnt < 1L) {
                         continue;
                     }
@@ -342,7 +345,7 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sql)) {
                 try {
-                    List<LinkedHashMap<String, Object>> mapList = commonMapper.selectArrayAsc(sql);
+                    List<LinkedHashMap<String, Object>> mapList = selectArrayAscByApiStyle(sql);
                     // 执行结果处理
                     for (Map<String, Object> map : mapList) {
                         Map<String, Object> tmpMap = new LinkedHashMap<>();
@@ -797,7 +800,7 @@ public class TaExportServiceImpl implements TaExportService {
 
                 // 判断启用条件是否满足
                 if (!StringUtils.isEmpty(conf.getQytj())) {
-                    Long cnt = commonMapper.selectLong(decodeOtherSql(conf.getQytj(), bizDate, clearTime));
+                    Long cnt = selectLongByApiStyle(decodeOtherSql(conf.getQytj(), bizDate, clearTime));
                     if (cnt < 1L) {
                         continue;
                     }
@@ -849,7 +852,7 @@ public class TaExportServiceImpl implements TaExportService {
             if (!StringUtils.isEmpty(sql)) {
                 try {
                     log.info("其他台账接口导出, 模板id={}, sql={}", tempId, sql);
-                    List<LinkedHashMap<String, Object>> mapList = commonMapper.selectArrayAsc(sql);
+                    List<LinkedHashMap<String, Object>> mapList = selectArrayAscByApiStyle(sql);
 
                     // 对于销售商需要特殊处理
                     if (tempId.equals(43L)) {
@@ -1297,7 +1300,7 @@ public class TaExportServiceImpl implements TaExportService {
 
                 // 判断启用条件是否满足
                 if (!StringUtils.isEmpty(confExcel.getQytj())) {
-                    Long cntExcel = commonMapper.selectLong(decodeOtherSql(confExcel.getQytj(), bizDate, clearTime));
+                    Long cntExcel = selectLongByApiStyle(decodeOtherSql(confExcel.getQytj(), bizDate, clearTime));
                     if (cntExcel < 1L) {
                         continue;
                     }
@@ -1364,7 +1367,7 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sqlExcel)) {
                 try {
-                    List<LinkedHashMap<String,Object>> mapListExcel = commonMapper.selectArrayAsc(sqlExcel);
+                    List<LinkedHashMap<String,Object>> mapListExcel = selectArrayAscByApiStyle(sqlExcel);
                     // 执行结果处理
                     for (Map<String, Object> mapExcel : mapListExcel) {
                         Map<String, Object> tmpMapExcel = new LinkedHashMap<>();
@@ -1459,7 +1462,7 @@ public class TaExportServiceImpl implements TaExportService {
 
                 // 判断启用条件是否满足
                 if (!StringUtils.isEmpty(confInter.getQytj())) {
-                    Long cntInter = commonMapper.selectLong(decodeOtherSql(confInter.getQytj(), bizDate, clearTime));
+                    Long cntInter = selectLongByApiStyle(decodeOtherSql(confInter.getQytj(), bizDate, clearTime));
                     if (cntInter < 1L) {
                         continue;
                     }
@@ -1508,7 +1511,7 @@ public class TaExportServiceImpl implements TaExportService {
             if (!StringUtils.isEmpty(sqlInter)) {
                 try {
                     log.info("其他台账接口导出，模板id={}, sql={}", tempId, sqlInter);
-                    List<LinkedHashMap<String,Object>> mapListInter = commonMapper.selectArrayAsc(sqlInter);
+                    List<LinkedHashMap<String,Object>> mapListInter = selectArrayAscByApiStyle(sqlInter);
                     log.info("其他台账接口导出，模板id={}, sql执行完成", tempId);
                     // 对于销售商需要特殊处理
                     if (tempId.equals(43L)) {
@@ -2049,6 +2052,14 @@ public class TaExportServiceImpl implements TaExportService {
             sql = sql.replace("@@TAPCQ@@", "''");
         }
         return sql;
+    }
+
+    private List<LinkedHashMap<String, Object>> selectArrayAscByApiStyle(String sql) {
+        return apiStyleSqlExecutor.selectArrayAsc(sql);
+    }
+
+    private Long selectLongByApiStyle(String sql) {
+        return apiStyleSqlExecutor.selectLong(sql);
     }
 
     /**
