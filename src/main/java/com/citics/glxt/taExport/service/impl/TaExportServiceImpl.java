@@ -362,10 +362,10 @@ public class TaExportServiceImpl implements TaExportService {
                             tmpMap.put(tmpKey, tmpVal);
                         }
 
-                        tmpMap.put("$$$SQL$$$", sql);
-                        tmpMap.put("$$$SHEETNO$$$", sheetNo);
+                        tmpMap.put("$$SQL$$", sql);
+                        tmpMap.put("$$SHEETNO$$", sheetNo);
                         if (tmpMap.containsKey("TA批次")) {
-                            tmpMap.put("$$$TAPC$$$", (String) tmpMap.get("TA批次"));
+                            tmpMap.put("$$TAPC$$", (String) tmpMap.get("TA批次"));
                         }
 
                         /**
@@ -861,10 +861,10 @@ public class TaExportServiceImpl implements TaExportService {
 
                     // 执行结果处理
                     for (Map<String, Object> map : mapList) {
-                        map.put("$$$SQL$$$", sql);
-                        map.put("$$$SUBNO$$$", taSubNo);
+                        map.put("$$SQL$$", sql);
+                        map.put("$$SUBNO$$", taSubNo);
                         if (map.containsKey("TA批次")) {
-                            map.put("$$$TAPCS$$$", (String) map.get("TA批次"));
+                            map.put("$$TAPCS$$", (String) map.get("TA批次"));
                         }
 
                         String uniqueVal = null;
