@@ -20,6 +20,7 @@ import com.citics.glxt.taExport.service.TaOtherRecordContentExcelService;
 import com.citics.glxt.taExport.service.TaOtherRecordContentInterfaceService;
 import com.citics.glxt.taExport.service.TaOtherRecordService;
 import com.github.pagehelper.util.StringUtil;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -30,6 +31,7 @@ import java.util.*;
 import static com.citics.glxt.common.constants.TaExportEnumConstant.TA_EXPORT_SYNC_STATUS_YES;
 
 @Service
+@Slf4j
 public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, TaOtherRecord> implements TaOtherRecordService {
 
     @Resource
@@ -59,10 +61,16 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
 
     @Override
     public String display(TaOtherRecordDto dto) {
+        long totalStart = System.currentTimeMillis();
         List<String> checkResultList = dto.getCheckResultList();
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> displayMap = new LinkedHashMap<>();
+        long queryStart = System.currentTimeMillis();
         List<TaOtherRecord> poList = list(dto, true);
+        log.info("TA其他台账耗时-display查询完成, tempId={}, bizDate={}, recordCount={}, costMs={}",
+                dto.getMbmc(), formatDateForLog(dto.getYwrq()), safeSize(poList), costMs(queryStart));
 
+        long parseStart = System.currentTimeMillis();
+        int totalRowCount = 0;
         for (TaOtherRecord po : poList) {
             LinkedHashMap<String, List<LinkedHashMap<String, Object>>> taSubDisplayMap = new LinkedHashMap<>();
             try {
@@ -73,6 +81,7 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
 
             for (String taSubInterface : taSubDisplayMap.keySet()) {
                 List<LinkedHashMap<String, Object>> rowList = taSubDisplayMap.get(taSubInterface);
+                totalRowCount += safeSize(rowList);
                 ListIterator<LinkedHashMap<String, Object>> it = rowList.listIterator();
                 while (it.hasNext()) {
                     LinkedHashMap<String, Object> columnMap = it.next();
@@ -102,20 +111,31 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
 
         String rs = null;
         try {
+            long marshalStart = System.currentTimeMillis();
             rs = JSON.marshal(displayMap);
+            log.info("TA其他台账耗时-display序列化完成, tempId={}, sheetCount={}, contentLength={}, costMs={}",
+                    dto.getMbmc(), safeSize(displayMap), rs == null ? 0 : rs.length(), costMs(marshalStart));
         } catch (Exception e) {
             e.printStackTrace();
         }
+        log.info("TA其他台账耗时-display结束, tempId={}, bizDate={}, recordCount={}, rowCount={}, parseAndAssembleCostMs={}, totalCostMs={}",
+                dto.getMbmc(), formatDateForLog(dto.getYwrq()), safeSize(poList), totalRowCount, costMs(parseStart), costMs(totalStart));
         return rs;
     }
 
     @Override
     public PageResultCommon displayPage(TaOtherRecordDto dto) {
+        long totalStart = System.currentTimeMillis();
         List<String> checkResultList = dto.getCheckResultList();
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> displayMap = new LinkedHashMap<>();
+        long pageStart = System.currentTimeMillis();
         PageResult pr = page(dto);
+        log.info("TA其他台账耗时-displayPage分页查询完成, tempId={}, bizDate={}, pageNum={}, pageSize={}, totalSize={}, costMs={}",
+                dto.getMbmc(), formatDateForLog(dto.getYwrq()), dto.getPageNum(), dto.getPageSize(), pr.getTotalSize(), costMs(pageStart));
         List<TaOtherRecord> poList = (List<TaOtherRecord>) pr.getContent();
 
+        long parseStart = System.currentTimeMillis();
+        int totalRowCount = 0;
         for (TaOtherRecord po : poList) {
             LinkedHashMap<String, List<LinkedHashMap<String, Object>>> taSubDisplayMap = new LinkedHashMap<>();
             try {
@@ -126,6 +146,7 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
 
             for (String taSubInterface : taSubDisplayMap.keySet()) {
                 List<LinkedHashMap<String, Object>> rowList = taSubDisplayMap.get(taSubInterface);
+                totalRowCount += safeSize(rowList);
                 Iterator<LinkedHashMap<String, Object>> it = rowList.iterator();
                 while (it.hasNext()) {
                     Map<String, Object> columnMap = it.next();
@@ -156,10 +177,15 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
         rs.setTotalPages(pr.getTotalPages());
         rs.setTotalSize(pr.getTotalSize());
         try {
+            long marshalStart = System.currentTimeMillis();
             rs.setContent(JSON.marshal(displayMap));
+            log.info("TA其他台账耗时-displayPage序列化完成, tempId={}, sheetCount={}, costMs={}",
+                    dto.getMbmc(), safeSize(displayMap), costMs(marshalStart));
         } catch (Exception e) {
             e.printStackTrace();
         }
+        log.info("TA其他台账耗时-displayPage结束, tempId={}, bizDate={}, recordCount={}, rowCount={}, parseAndAssembleCostMs={}, totalCostMs={}",
+                dto.getMbmc(), formatDateForLog(dto.getYwrq()), safeSize(poList), totalRowCount, costMs(parseStart), costMs(totalStart));
         return rs;
     }
 
@@ -274,6 +300,22 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
             }
         }
         return wrapper;
+    }
+
+    private long costMs(long startTime) {
+        return System.currentTimeMillis() - startTime;
+    }
+
+    private int safeSize(Collection<?> collection) {
+        return collection == null ? 0 : collection.size();
+    }
+
+    private int safeSize(Map<?, ?> map) {
+        return map == null ? 0 : map.size();
+    }
+
+    private String formatDateForLog(Date date) {
+        return date == null ? null : DateUtils.parseDateToStr(DateUtils.YYYYMMDD, date);
     }
 
 }

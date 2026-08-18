@@ -169,7 +169,7 @@ public class TaExportGenResServiceImpl extends ServiceImpl<TaExportGenResMapper,
             update(res);
 
             // 释放锁
-            String redisKey = "param:ta‑other‑gen‑"+dto.getMbmc()+":wait";
+            String redisKey = "param:ta-other-gen-"+dto.getMbmc()+":wait";
             redisUtils.delete(redisKey);
             log.info("TA其他台账‑生成数据，执行结束! recordId={}", recordId);
         }

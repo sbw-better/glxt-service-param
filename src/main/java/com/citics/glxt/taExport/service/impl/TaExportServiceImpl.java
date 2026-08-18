@@ -161,6 +161,7 @@ public class TaExportServiceImpl implements TaExportService {
     @Override
     @Transactional(rollbackFor = Exception.class)
     public String fetchOtherData(TaOtherRecordDto dto) {
+        long totalStart = System.currentTimeMillis();
         Long tempId = dto.getMbmc();
         Date bizDate = dto.getYwrq();
         Long syncType = dto.getTbfs();
@@ -180,27 +181,39 @@ public class TaExportServiceImpl implements TaExportService {
             deleteDto.setTbfs(syncType);
         }
         deleteDto.setTbztList(Arrays.asList(TA_EXPORT_SYNC_STATUS_REFETCH));
+        log.info("TA其他台账耗时-生成开始, tempId={}, bizDate={}, syncType={}, clearTime={}",
+                tempId, formatDateForLog(bizDate), syncType, clearTime);
+        long deleteStart = System.currentTimeMillis();
         taOtherRecordService.delete(deleteDto);
+        log.info("TA其他台账耗时-删除重新生成数据完成, tempId={}, costMs={}", tempId, costMs(deleteStart));
 
         String errMsg = null;
         // EXCEL生成
+        long branchStart = System.currentTimeMillis();
         String err = execOtherDataExcelExport(tempId, bizDate, syncType, clearTime);
+        log.info("TA其他台账耗时-EXCEL生成完成, tempId={}, costMs={}, err={}", tempId, costMs(branchStart), err);
         if (!StringUtil.isEmpty(err)) {
             errMsg = errMsg == null ? err : errMsg + err;
         }
 
         // 接口生成
+        branchStart = System.currentTimeMillis();
         err = execOtherDataInterface(tempId, bizDate, syncType, clearTime);
+        log.info("TA其他台账耗时-接口生成完成, tempId={}, costMs={}, err={}", tempId, costMs(branchStart), err);
         if (!StringUtil.isEmpty(err)) {
             errMsg = errMsg == null ? err : errMsg + err;
         }
 
         // EXCEL和接口生成
+        branchStart = System.currentTimeMillis();
         err = execOtherDataExcelAndInterface(tempId, bizDate, syncType, clearTime);
+        log.info("TA其他台账耗时-EXCEL和接口生成完成, tempId={}, costMs={}, err={}", tempId, costMs(branchStart), err);
         if (!StringUtil.isEmpty(err)) {
             errMsg = errMsg == null ? err : errMsg + err;
         }
 
+        log.info("TA其他台账耗时-生成结束, tempId={}, bizDate={}, syncType={}, totalCostMs={}, errMsg={}",
+                tempId, formatDateForLog(bizDate), syncType, costMs(totalStart), errMsg);
         return errMsg;
     }
 
@@ -345,7 +358,13 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sql)) {
                 try {
+                    long sqlStart = System.currentTimeMillis();
+                    log.info("TA其他台账耗时-EXCEL SQL执行开始, tempId={}, excelName={}, sheetNo={}, sheetName={}, sqlBlockCount={}, sqlLength={}",
+                            tempId, excelName, sheetNo, sheetName, sqlMap.size(), sql.length());
+                    logDebugSql("TA其他台账耗时-EXCEL SQL内容", tempId, sql);
                     List<LinkedHashMap<String, Object>> mapList = selectArrayAscByApiStyle(sql);
+                    long sqlCost = costMs(sqlStart);
+                    long processStart = System.currentTimeMillis();
                     // 执行结果处理
                     for (Map<String, Object> map : mapList) {
                         Map<String, Object> tmpMap = new LinkedHashMap<>();
@@ -401,6 +420,8 @@ public class TaExportServiceImpl implements TaExportService {
                             dataMap.put(uniqueVal, sheetDataMap);
                         }
                     }
+                    log.info("TA其他台账耗时-EXCEL SQL执行处理完成, tempId={}, excelName={}, sheetNo={}, sheetName={}, sqlCostMs={}, rowCount={}, processCostMs={}, dataKeyCount={}",
+                            tempId, excelName, sheetNo, sheetName, sqlCost, safeSize(mapList), costMs(processStart), dataMap.size());
                 } catch (Exception e) {
                     e.printStackTrace();
                     log.error("TA其他台账EXCEL导出SQL执行异常, err={}, sql={}, 模板={}",
@@ -436,6 +457,9 @@ public class TaExportServiceImpl implements TaExportService {
                                     Map<String, List<Map<String, Object>>> usedFileds,
                                     Set<String> displayOnlyFileds) {
 
+        long totalStart = System.currentTimeMillis();
+        log.info("TA其他台账耗时-EXCEL保存开始, tempId={}, bizDate={}, excelName={}, dataKeyCount={}, usedSheetCount={}",
+                tempId, formatDateForLog(bizDate), excelName, safeSize(dataMap), safeSize(usedFileds));
         // 执行结果为空也进入，因为不删除数据，会有历史数据的判断
         Date timeNow = new Date();
 
@@ -446,7 +470,10 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setMbmc(tempId);
         searchDto.setYwrq(bizDate);
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_EXCEL);
+        long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        log.info("TA其他台账耗时-EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
+                tempId, costMs(searchStart), safeSize(searchDataList));
 
         // 从查询中筛选出当日已存在的状态为待同步、已同步变化、已同步的台账
         List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>(searchDataList);
@@ -738,6 +765,9 @@ public class TaExportServiceImpl implements TaExportService {
                 taOtherRecordContentExcelService.addBatch(insertExcelPoListSub);
             }
         }
+        log.info("TA其他台账耗时-EXCEL保存结束, tempId={}, costMs={}, updateCount={}, onlyUpdateCount={}, insertCount={}, insertExcelCount={}, historyRemainCount={}",
+                tempId, costMs(totalStart), safeSize(updatePoList), safeSize(onlyUpdatePoList), safeSize(insertPoList),
+                safeSize(insertExcelPoList), safeSize(statusHistorySearchDataList));
     }
 
     /**
@@ -851,14 +881,19 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sql)) {
                 try {
-                    log.info("其他台账接口导出, 模板id={}, sql={}", tempId, sql);
+                    long sqlStart = System.currentTimeMillis();
+                    log.info("TA其他台账耗时-接口 SQL执行开始, tempId={}, taInterface={}, taSubInterface={}, sqlBlockCount={}, sqlLength={}",
+                            tempId, taInterface, taSubInterface, sqlMap.size(), sql.length());
+                    logDebugSql("TA其他台账耗时-接口 SQL内容", tempId, sql);
                     List<LinkedHashMap<String, Object>> mapList = selectArrayAscByApiStyle(sql);
+                    long sqlCost = costMs(sqlStart);
 
                     // 对于销售商需要特殊处理
                     if (tempId.equals(43L)) {
                         expelTaExistBroker(mapList, fieldExchangeMap);
                     }
 
+                    long processStart = System.currentTimeMillis();
                     // 执行结果处理
                     for (Map<String, Object> map : mapList) {
                         map.put("$$SQL$$", sql);
@@ -894,6 +929,8 @@ public class TaExportServiceImpl implements TaExportService {
                             dataMap.put(uniqueVal, taSubDataMap);
                         }
                     }
+                    log.info("TA其他台账耗时-接口 SQL执行处理完成, tempId={}, taInterface={}, taSubInterface={}, sqlCostMs={}, rowCount={}, processCostMs={}, dataKeyCount={}",
+                            tempId, taInterface, taSubInterface, sqlCost, safeSize(mapList), costMs(processStart), dataMap.size());
                 } catch (Exception e) {
                     e.printStackTrace();
                     log.error("TA其他台账接口导出SQL执行异常, err={}, sql={}, 模板={}", e.getMessage(), sql, tempId + "-" + taInterface + "-" + taSubInterface);
@@ -931,6 +968,9 @@ public class TaExportServiceImpl implements TaExportService {
                                         Map<String, String> fieldExchangeMap,
                                         Set<String> displayOnlyFiled) {
 
+        long totalStart = System.currentTimeMillis();
+        log.info("TA其他台账耗时-接口保存开始, tempId={}, bizDate={}, taInterface={}, dataKeyCount={}",
+                tempId, formatDateForLog(bizDate), taInterface, safeSize(dataMap));
         // 执行结果为空也进入，因为不删除数据，会有历史数据的判断
         Date timeNow = new Date();
 
@@ -941,7 +981,10 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setMbmc(tempId);
         searchDto.setYwrq(bizDate);
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE);
+        long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        log.info("TA其他台账耗时-接口保存查询历史完成, tempId={}, costMs={}, historyCount={}",
+                tempId, costMs(searchStart), safeSize(searchDataList));
 
         // 从查询中筛选出当日已存在的状态为待同步、已同步变化、已同步的台账
         List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>(searchDataList);
@@ -1227,6 +1270,9 @@ public class TaExportServiceImpl implements TaExportService {
                 taOtherRecordContentInterfaceService.addBatch(insertInterfacePoListSub);
             }
         }
+        log.info("TA其他台账耗时-接口保存结束, tempId={}, costMs={}, updateCount={}, onlyUpdateCount={}, insertCount={}, insertInterfaceCount={}, historyRemainCount={}",
+                tempId, costMs(totalStart), safeSize(updatePoList), safeSize(onlyUpdatePoList), safeSize(insertPoList),
+                safeSize(insertInterfacePoList), safeSize(statusHistorySearchDataList));
     }
 
     /**
@@ -1367,7 +1413,13 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sqlExcel)) {
                 try {
+                    long sqlStart = System.currentTimeMillis();
+                    log.info("TA其他台账耗时-接口EXCEL-EXCEL SQL执行开始, tempId={}, excelName={}, sheetNo={}, sheetName={}, sqlBlockCount={}, sqlLength={}",
+                            tempId, excelName, sheetNoExcel, sheetNameExcel, sqlMapExcel.size(), sqlExcel.length());
+                    logDebugSql("TA其他台账耗时-接口EXCEL-EXCEL SQL内容", tempId, sqlExcel);
                     List<LinkedHashMap<String,Object>> mapListExcel = selectArrayAscByApiStyle(sqlExcel);
+                    long sqlCost = costMs(sqlStart);
+                    long processStart = System.currentTimeMillis();
                     // 执行结果处理
                     for (Map<String, Object> mapExcel : mapListExcel) {
                         Map<String, Object> tmpMapExcel = new LinkedHashMap<>();
@@ -1420,6 +1472,8 @@ public class TaExportServiceImpl implements TaExportService {
                             dataMapExcel.put(uniqueValExcel, sheetDataMapExcel);
                         }
                     }
+                    log.info("TA其他台账耗时-接口EXCEL-EXCEL SQL执行处理完成, tempId={}, excelName={}, sheetNo={}, sheetName={}, sqlCostMs={}, rowCount={}, processCostMs={}, dataKeyCount={}",
+                            tempId, excelName, sheetNoExcel, sheetNameExcel, sqlCost, safeSize(mapListExcel), costMs(processStart), dataMapExcel.size());
                 } catch (Exception e) {
                     e.printStackTrace();
                     log.error("TA其他台账EXCEL导出SQL执行异常，err={}, sql={}, 模板={}", e.getMessage(), sqlExcel, tempId+"-"+sheetNameExcel);
@@ -1510,14 +1564,18 @@ public class TaExportServiceImpl implements TaExportService {
             // 执行SQL语句
             if (!StringUtils.isEmpty(sqlInter)) {
                 try {
-                    log.info("其他台账接口导出，模板id={}, sql={}", tempId, sqlInter);
+                    long sqlStart = System.currentTimeMillis();
+                    log.info("TA其他台账耗时-接口EXCEL-接口 SQL执行开始, tempId={}, taInterface={}, taSubInterface={}, sqlBlockCount={}, sqlLength={}",
+                            tempId, taInterface, taSubInterface, sqlMapInter.size(), sqlInter.length());
+                    logDebugSql("TA其他台账耗时-接口EXCEL-接口 SQL内容", tempId, sqlInter);
                     List<LinkedHashMap<String,Object>> mapListInter = selectArrayAscByApiStyle(sqlInter);
-                    log.info("其他台账接口导出，模板id={}, sql执行完成", tempId);
+                    long sqlCost = costMs(sqlStart);
                     // 对于销售商需要特殊处理
                     if (tempId.equals(43L)) {
                         expelTaExistBroker(mapListInter, fieldExchangeMapInter);
                     }
 
+                    long processStart = System.currentTimeMillis();
                     // 执行结果处理
                     for (Map<String, Object> mapInter : mapListInter) {
                         mapInter.put("$$$SQL$$$", sqlInter);
@@ -1553,6 +1611,8 @@ public class TaExportServiceImpl implements TaExportService {
                             dataMapInter.put(uniqueValInter, taSubDataMapInter);
                         }
                     }
+                    log.info("TA其他台账耗时-接口EXCEL-接口 SQL执行处理完成, tempId={}, taInterface={}, taSubInterface={}, sqlCostMs={}, rowCount={}, processCostMs={}, dataKeyCount={}",
+                            tempId, taInterface, taSubInterface, sqlCost, safeSize(mapListInter), costMs(processStart), dataMapInter.size());
                 }
                 catch (Exception e)
                 {
@@ -1599,13 +1659,10 @@ public class TaExportServiceImpl implements TaExportService {
                                                 Set<String> uselessKeyInter,
                                                 Map<String, String> fieldExchangeMapInter,
                                                 Set<String> displayOnlyFiledsInter) {
-        // 入参日志
-        log.info("TA其他台账生成-saveOtherDataExcelAndInterface入参，tempId={},bizDate={},tempMenu={},dataMapExcel_Size={}," +
-                        "excelName={},usedFiledsExcel_Size={},displayOnlyFiledsExcel_Size={},dataMapInter_Size={}," +
-                        "taInterface={},uselessKeyInter_Size={},fieldExchangeMapInter_Size={}, displayOnlyFiledsInter_Size={}",
-                tempId, bizDate.toString(), tempMenu, dataMapExcel.size(), excelName, usedFiledsExcel.size(),
-                displayOnlyFiledsExcel.size(), dataMapInter.size(), taInterface, uselessKeyInter.size(),
-                fieldExchangeMapInter.size(), displayOnlyFiledsInter.size());
+        long totalStart = System.currentTimeMillis();
+        log.info("TA其他台账耗时-接口EXCEL保存开始, tempId={}, bizDate={}, tempMenu={}, dataMapExcelCount={}, excelName={}, usedSheetCount={}, dataMapInterCount={}, taInterface={}",
+                tempId, formatDateForLog(bizDate), tempMenu, safeSize(dataMapExcel), excelName, safeSize(usedFiledsExcel),
+                safeSize(dataMapInter), taInterface);
 
         Date timeNow = new Date();
 
@@ -1614,7 +1671,10 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setMbmc(tempId);
         searchDto.setYwrq(bizDate);
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE_EXCEL);
+        long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        log.info("TA其他台账耗时-接口EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
+                tempId, costMs(searchStart), safeSize(searchDataList));
 
         // 从查询中筛选出当日已存在的状态为待同步、已同步变化、已同步的台账
         List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>(searchDataList);
@@ -1647,10 +1707,10 @@ public class TaExportServiceImpl implements TaExportService {
                     for (String columnNameInter : columnMapInter.keySet()) {
                         // 无需导出的字段去除
                         Object valInter = columnMapInter.get(columnNameInter);
-                        if ("$$$SQL$$$".equals(columnNameInter)) {
+                        if ("$$SQL$$".equals(columnNameInter)) {
                             columnSyncMapInter.put(columnNameInter, valInter);
                         }
-                        else if ("$$$SUBNO$$$".equals(columnNameInter)) {
+                        else if ("$$SUBNO$$".equals(columnNameInter)) {
                             columnSyncMapInter.put(columnNameInter, valInter);
                         }
                         else if (displayOnlyFiledsInter.contains(columnNameInter)) {
@@ -1704,8 +1764,8 @@ public class TaExportServiceImpl implements TaExportService {
                     Map<String,Object> displayMapExcel = new LinkedHashMap<>();
                     for (String columnNameExcel : columnMapExcel.keySet()) {
                         Object valExcel = columnMapExcel.get(columnNameExcel);
-                        if (!"$$$SQL$$$".equals(columnNameExcel) && !"$$$SHEETNO$$$".equals(columnNameExcel)) {
-                            if ("$$$TAPC$$$".equals(columnNameExcel)) {
+                        if (!"$$SQL$$".equals(columnNameExcel) && !"$$SHEETNO$$".equals(columnNameExcel)) {
+                            if ("$$TAPC$$".equals(columnNameExcel)) {
                                 displayMapExcel.put("TA批次", valExcel);
                                 if (taClearTime == null && ObjectUtil.isNotNull(valExcel)) {
                                     String valStrExcel = (String) valExcel;
@@ -2021,6 +2081,9 @@ public class TaExportServiceImpl implements TaExportService {
                 taOtherRecordContentExcelService.addBatch(insertExcelPoListSub);
             }
         }
+        log.info("TA其他台账耗时-接口EXCEL保存结束, tempId={}, costMs={}, updateCount={}, onlyUpdateCount={}, insertCount={}, insertInterfaceCount={}, insertExcelCount={}, historyRemainCount={}",
+                tempId, costMs(totalStart), safeSize(updatePoList), safeSize(onlyUpdatePoList), safeSize(insertPoList),
+                safeSize(insertInterfacePoList), safeSize(insertExcelPoList), safeSize(statusHistorySearchDataList));
     }
 
     /**
@@ -2052,6 +2115,28 @@ public class TaExportServiceImpl implements TaExportService {
             sql = sql.replace("@@TAPCQ@@", "''");
         }
         return sql;
+    }
+
+    private long costMs(long startTime) {
+        return System.currentTimeMillis() - startTime;
+    }
+
+    private int safeSize(Collection<?> collection) {
+        return collection == null ? 0 : collection.size();
+    }
+
+    private int safeSize(Map<?, ?> map) {
+        return map == null ? 0 : map.size();
+    }
+
+    private String formatDateForLog(Date date) {
+        return date == null ? null : DateUtils.parseDateToStr(DateUtils.YYYYMMDD, date);
+    }
+
+    private void logDebugSql(String message, Long tempId, String sql) {
+        if (log.isDebugEnabled()) {
+            log.debug("{}, tempId={}, sql={}", message, tempId, sql);
+        }
     }
 
     private List<LinkedHashMap<String, Object>> selectArrayAscByApiStyle(String sql) {
