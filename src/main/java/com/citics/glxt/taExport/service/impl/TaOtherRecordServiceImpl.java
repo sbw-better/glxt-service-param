@@ -239,7 +239,8 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
     @Transactional(rollbackFor = Exception.class)
     public void delete(TaOtherRecordDto dto) {
         LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
-        List<TaOtherRecord> deletePoList = this.list(wrapper);
+        // 性能优化：删除关联子表只需要主表 ID，避免读取 CONTENT/CLOB 等完整 JSON。
+        List<TaOtherRecord> deletePoList = this.list(wrapper.select(TaOtherRecord::getId));
         for (int i = 0; i < deletePoList.size(); i += 200) {
             List<Long> deleteIdsSub = new ArrayList<>();
             for (int j = i; j < Math.min(i + 200, deletePoList.size()); j++) {
@@ -253,7 +254,7 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
             deleteExcelDto.setTpifQtlxtzIds(deleteIdsSub);
             taOtherRecordContentExcelService.deleteMapper(deleteExcelDto);
         }
-        this.remove(wrapper);
+        this.remove(getWrapper(dto));
     }
 
     private LambdaQueryWrapper<TaOtherRecord> getWrapper(TaOtherRecordDto dto) {
@@ -275,13 +276,14 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
                 wrapper.eq(TaOtherRecord::getTbfs, dto.getTbfs());
             }
             if (ObjectUtil.isNotEmpty(dto.getYwrq())) {
-                wrapper.apply("TO_CHAR(YWRQ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getYwrq()) + "'");
+                // 性能优化：日期范围与原 TO_CHAR(...)=YYYYMMDD 等价，并可使用普通日期索引。
+                applyDayRange(wrapper, TaOtherRecord::getYwrq, dto.getYwrq());
             }
             if (ObjectUtil.isNotEmpty(dto.getScsj())) {
-                wrapper.apply("TO_CHAR(SCSJ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getScsj()) + "'");
+                applyDayRange(wrapper, TaOtherRecord::getScsj, dto.getScsj());
             }
             if (ObjectUtil.isNotEmpty(dto.getTbsj())) {
-                wrapper.apply("TO_CHAR(TBSJ, 'YYYYMMDD') = '" + DateUtils.parseDateToStr(DateUtils.YYYYMMDD, dto.getTbsj()) + "'");
+                applyDayRange(wrapper, TaOtherRecord::getTbsj, dto.getTbsj());
             }
             if (ObjectUtil.isNotEmpty(dto.getTbzt())) {
                 wrapper.eq(TaOtherRecord::getTbzt, dto.getTbzt());
@@ -300,6 +302,21 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
             }
         }
         return wrapper;
+    }
+
+    private void applyDayRange(LambdaQueryWrapper<TaOtherRecord> wrapper,
+                               com.baomidou.mybatisplus.core.toolkit.support.SFunction<TaOtherRecord, Date> column,
+                               Date date) {
+        // [当天 00:00:00, 次日 00:00:00)，保持按自然日查询的原有语义。
+        Calendar calendar = Calendar.getInstance();
+        calendar.setTime(date);
+        calendar.set(Calendar.HOUR_OF_DAY, 0);
+        calendar.set(Calendar.MINUTE, 0);
+        calendar.set(Calendar.SECOND, 0);
+        calendar.set(Calendar.MILLISECOND, 0);
+        Date start = calendar.getTime();
+        calendar.add(Calendar.DAY_OF_MONTH, 1);
+        wrapper.ge(column, start).lt(column, calendar.getTime());
     }
 
     private long costMs(long startTime) {

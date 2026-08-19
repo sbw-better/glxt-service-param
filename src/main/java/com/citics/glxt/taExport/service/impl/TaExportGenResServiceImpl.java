@@ -147,6 +147,10 @@ public class TaExportGenResServiceImpl extends ServiceImpl<TaExportGenResMapper,
     @Override
     @Async("taskExecutor")
     public void recordAndFetchData(TaOtherRecordDto dto, Long recordId) {
+        // 性能观测：该日志时间点是线程池实际取到任务的时刻，可与生成记录 startTime 对比排队耗时。
+        long taskStart = System.currentTimeMillis();
+        log.info("TA其他台账耗时-异步任务开始执行, recordId={}, tempId={}, bizDate={}",
+                recordId, dto.getMbmc(), dto.getYwrq());
         String errMsg = null;
         try {
             // 生成数据（内部保持一个事务）
@@ -166,12 +170,15 @@ public class TaExportGenResServiceImpl extends ServiceImpl<TaExportGenResMapper,
             } else {
                 res.setStatus(TA_EXPORT_PARAM_GEN_ERROR);
             }
-            update(res);
-
-            // 释放锁
-            String redisKey = "param:ta-other-gen-"+dto.getMbmc()+":wait";
-            redisUtils.delete(redisKey);
-            log.info("TA其他台账‑生成数据，执行结束! recordId={}", recordId);
+            try {
+                update(res);
+            } finally {
+                // 健壮性优化：状态写入失败时仍释放锁，避免同模板后续请求只能等待 TTL 到期。
+                String redisKey = "param:ta-other-gen-" + dto.getMbmc() + ":wait";
+                redisUtils.delete(redisKey);
+            }
+            log.info("TA其他台账耗时-异步任务执行结束, recordId={}, tempId={}, costMs={}, errMsg={}",
+                    recordId, dto.getMbmc(), System.currentTimeMillis() - taskStart, errMsg);
         }
     }
 }

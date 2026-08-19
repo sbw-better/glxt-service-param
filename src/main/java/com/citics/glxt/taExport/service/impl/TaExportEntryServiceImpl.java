@@ -126,13 +126,12 @@ public class TaExportEntryServiceImpl implements TaExportEntryService {
         }
 
         String redisKey = "param:ta-other-gen-" + tempId + ":wait";
-        if (redisUtils.hasKey(redisKey)) {
+        // 性能/并发优化：原 hasKey + set 不是原子操作；失败时表示已有任务或 Redis 不可用。
+        if (!redisUtils.setIfAbsent(redisKey, "1", 60 * 10)) {
             return "已有生成任务正在运行中，请稍后再试！";
-        } else {
-            try {
-                // 加锁
-                redisUtils.set(redisKey, "1", 60 * 10);
-                log.info("TA其他类型台账‑生成数据，执行开始！dto={}", JSON.marshal(dto));
+        }
+        try {
+            log.info("TA其他类型台账‑生成数据，任务已提交！dto={}", JSON.marshal(dto));
 
                 // 去除该用户旧记录，新增该用户生成中记录
                 TaExportGenResDto resDeleteDto = new TaExportGenResDto();
@@ -155,18 +154,17 @@ public class TaExportEntryServiceImpl implements TaExportEntryService {
                 // 异步运行
                 taExportGenResService.recordAndFetchData(dto, recordId);
 
-            } catch (Exception e) {
-                // 释放锁
-                redisUtils.delete(redisKey);
-                try {
-                    log.error("TA其他类型台账‑生成台账失败，dto={}, err={}", JSON.marshal(dto), e.getMessage());
-                } catch (Exception ex) {
-                    ex.printStackTrace();
-                }
-                throw new RuntimeException(e.getMessage());
+        } catch (Exception e) {
+            // 释放锁
+            redisUtils.delete(redisKey);
+            try {
+                log.error("TA其他类型台账‑生成台账失败，dto={}, err={}", JSON.marshal(dto), e.getMessage());
+            } catch (Exception ex) {
+                ex.printStackTrace();
             }
-            return null;
+            throw new RuntimeException(e.getMessage());
         }
+        return null;
     }
 
 

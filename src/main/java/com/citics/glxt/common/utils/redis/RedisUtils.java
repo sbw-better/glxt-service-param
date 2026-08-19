@@ -1,10 +1,10 @@
 package com.citics.glxt.common.utils.redis;
 
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
 
+import javax.annotation.Resource;
 import java.util.Arrays;
 import java.util.concurrent.TimeUnit;
 
@@ -12,7 +12,7 @@ import java.util.concurrent.TimeUnit;
 @Component
 public final class RedisUtils {
 
-    @Autowired
+    @Resource(name = "redisTemplate")
     private RedisTemplate<String, Object> redisTemplate;
     /**
      * 判断key是否存在
@@ -64,6 +64,25 @@ public final class RedisUtils {
             return true;
         } catch (Exception e) {
             e.printStackTrace();
+            return false;
+        }
+    }
+
+    /**
+     * 性能/并发优化：使用 Redis SET NX + EX 原子完成“检查并加锁”。
+     * 避免 hasKey 后 set 之间被并发请求插入，导致同一模板重复生成。
+     */
+    public boolean setIfAbsent(String key, Object value, long time) {
+        try {
+            Boolean result;
+            if (time > 0) {
+                result = redisTemplate.opsForValue().setIfAbsent(key, value, time, TimeUnit.SECONDS);
+            } else {
+                result = redisTemplate.opsForValue().setIfAbsent(key, value);
+            }
+            return Boolean.TRUE.equals(result);
+        } catch (Exception e) {
+            log.error("Redis setIfAbsent failed, key={}", key, e);
             return false;
         }
     }

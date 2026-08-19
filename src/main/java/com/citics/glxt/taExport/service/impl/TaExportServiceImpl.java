@@ -475,8 +475,17 @@ public class TaExportServiceImpl implements TaExportService {
         log.info("TA其他台账耗时-EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
-        // 从查询中筛选出当日已存在的状态为待同步、已同步变化、已同步的台账
-        List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>(searchDataList);
+        long matchStart = System.currentTimeMillis();
+        // 性能优化：原逻辑对每个新 uniqueKey 顺序扫描全部历史记录，复杂度为 O(新数据量 * 历史量)。
+        // 此处按 ID 升序建立索引；重复 uniqueKey 仍取第一条，与原循环 break 的业务语义一致。
+        Map<String, TaOtherRecord> historyByUniqueKey = new HashMap<>();
+        for (TaOtherRecord searchData : searchDataList) {
+            String searchDataKey = searchData.getUniqueKey() == null ? "" : searchData.getUniqueKey();
+            if (!historyByUniqueKey.containsKey(searchDataKey)) {
+                historyByUniqueKey.put(searchDataKey, searchData);
+            }
+        }
+        Set<Long> matchedHistoryIds = new HashSet<>();
 
         // 储存后续Batch插入或更新
         List<TaOtherRecord> updatePoList = new ArrayList<>();
@@ -549,12 +558,12 @@ public class TaExportServiceImpl implements TaExportService {
              */
             Long id = null;
             int reGenFlag = 0;
-            for (TaOtherRecord searchData : searchDataList) {
-                String searchDataKey = searchData.getUniqueKey()==null ? "" : searchData.getUniqueKey();
-                if (searchDataKey.equals(uniqueVal)) {
-                    // 匹配成功的台账从statusHistorySearchDataList移除
-                    statusHistorySearchDataList.remove(searchData);
-                    boolean needUpdatePo = false;
+            // Map 查询替代原 searchDataList 全量遍历，不改变台账内容、状态和更新判断。
+            TaOtherRecord searchData = historyByUniqueKey.get(uniqueVal);
+            if (searchData != null) {
+                String searchDataKey = searchData.getUniqueKey() == null ? "" : searchData.getUniqueKey();
+                matchedHistoryIds.add(searchData.getId());
+                boolean needUpdatePo = false;
                     if (searchData.getTbzt().equals(TA_EXPORT_SYNC_STATUS_NO_HISTORY_RECORD)) {
                         // 历史未同步记录状态且匹配成功的台账修改为待同步状态
                         searchData.setTbzt(TA_EXPORT_SYNC_STATUS_NO);
@@ -589,8 +598,11 @@ public class TaExportServiceImpl implements TaExportService {
                         e.printStackTrace();
                     }
 
-                    if (!newContent.equals(oldContent)) {
-                        log.info("unique={},new:{},old={}", searchDataKey, newContent, oldContent);
+                if (!newContent.equals(oldContent)) {
+                    // 性能优化：完整 JSON 仅在 debug 输出，避免大量变更记录占用 INFO 日志 I/O。
+                    if (log.isDebugEnabled()) {
+                        log.debug("TA其他台账内容变化, unique={}, new={}, old={}", searchDataKey, newContent, oldContent);
+                    }
                         try {
                             searchData.setContent(JSON.marshal(sheetDisplayMap));
                         } catch (Exception e) {
@@ -609,8 +621,6 @@ public class TaExportServiceImpl implements TaExportService {
                     } else {
                         reGenFlag = 2;
                     }
-                    break;
-                }
             }
 
             if (reGenFlag == 2) {
@@ -678,6 +688,15 @@ public class TaExportServiceImpl implements TaExportService {
             }
         }
 
+        // 保留原“未匹配历史记录转历史状态”的规则，改为一次性过滤，避免 ArrayList.remove 的重复搬移。
+        List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>();
+        for (TaOtherRecord searchData : searchDataList) {
+            if (!matchedHistoryIds.contains(searchData.getId())) {
+                statusHistorySearchDataList.add(searchData);
+            }
+        }
+        log.info("TA其他台账耗时-EXCEL保存匹配完成, tempId={}, dataKeyCount={}, historyCount={}, matchedCount={}, historyRemainCount={}, costMs={}",
+                tempId, safeSize(dataMap), safeSize(searchDataList), safeSize(matchedHistoryIds), safeSize(statusHistorySearchDataList), costMs(matchStart));
 
         /**
          * 处理statusHistorySearchDataList中剩余的台账
@@ -737,6 +756,11 @@ public class TaExportServiceImpl implements TaExportService {
             }
         }
 
+        // 性能优化：新增主记录 ID 回填子记录时按 uniqueKey 直接定位，替代双层循环。
+        Map<String, TaOtherRecord> insertPoByUniqueKey = new HashMap<>();
+        for (TaOtherRecord insertPo : insertPoList) {
+            insertPoByUniqueKey.put(insertPo.getUniqueKey(), insertPo);
+        }
 
         List<TaOtherRecordContentExcel> insertExcelPoList = new ArrayList<>();
         for (String ukey : insertExcelMap.keySet()) {
@@ -745,14 +769,12 @@ public class TaExportServiceImpl implements TaExportService {
                 insertExcelPoList.addAll(insertExcelPoListSub);
                 continue;
             }
-            for (TaOtherRecord insertPo : insertPoList) {
-                if (insertPo.getUniqueKey().equals(ukey)) {
-                    for (TaOtherRecordContentExcel insertExcelPoSub : insertExcelPoListSub) {
-                        insertExcelPoSub.setTpifQtlxtzId(insertPo.getId());
-                    }
-                    insertExcelPoList.addAll(insertExcelPoListSub);
-                    break;
+            TaOtherRecord insertPo = insertPoByUniqueKey.get(ukey);
+            if (insertPo != null) {
+                for (TaOtherRecordContentExcel insertExcelPoSub : insertExcelPoListSub) {
+                    insertExcelPoSub.setTpifQtlxtzId(insertPo.getId());
                 }
+                insertExcelPoList.addAll(insertExcelPoListSub);
             }
         }
 
