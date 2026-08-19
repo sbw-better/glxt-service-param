@@ -1456,10 +1456,10 @@ public class TaExportServiceImpl implements TaExportService {
                             }
                             tmpMapExcel.put(tmpKeyExcel, tmpValExcel);
                         }
-                        tmpMapExcel.put("$$$SQL$$$", sqlExcel);
-                        tmpMapExcel.put("$$$SHEETNO$$$", sheetNoExcel);
+                        tmpMapExcel.put("$$SQL$$", sqlExcel);
+                        tmpMapExcel.put("$$SHEETNO$$", sheetNoExcel);
                         if (tmpMapExcel.containsKey("TA批次")) {
-                            tmpMapExcel.put("$$$TAPCS$$$", (String) tmpMapExcel.get("TA批次"));
+                            tmpMapExcel.put("$$TAPCS$$", (String) tmpMapExcel.get("TA批次"));
                         }
 
                         /**
@@ -1600,10 +1600,10 @@ public class TaExportServiceImpl implements TaExportService {
                     long processStart = System.currentTimeMillis();
                     // 执行结果处理
                     for (Map<String, Object> mapInter : mapListInter) {
-                        mapInter.put("$$$SQL$$$", sqlInter);
-                        mapInter.put("$$$SUBNO$$$", taSubNoInter);
+                        mapInter.put("$$SQL$$", sqlInter);
+                        mapInter.put("$$SUBNO$$", taSubNoInter);
                         if (mapInter.containsKey("TA批次")) {
-                            mapInter.put("$$$TAPCS$$$", (String) mapInter.get("TA批次"));
+                            mapInter.put("$$TAPCS$$", (String) mapInter.get("TA批次"));
                         }
 
                         String uniqueValInter = null;
@@ -1772,7 +1772,7 @@ public class TaExportServiceImpl implements TaExportService {
                 }
                 else {
                     for (Map<String,Object> columnMapExcel : sheetMap.get(usedSheet)) {
-                        columnMapExcel.entrySet().removeIf(entry -> !"$$$SQL$$$".equals(entry.getKey()) && !"$$$SHEETNO$$$".equals(entry.getKey()) && !"$$$TAPC$$$".equals(entry.getKey()) &&
+                        columnMapExcel.entrySet().removeIf(entry -> !"$$SQL$$".equals(entry.getKey()) && !"$$SHEETNO$$".equals(entry.getKey()) && !"$$TAPC$$".equals(entry.getKey()) &&
                                 !usedFiledsExcel.get(usedSheet).get(0).containsKey(entry.getKey()));
                     }
                 }
