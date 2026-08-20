@@ -8,6 +8,7 @@ import com.citics.glxt.common.factory.PageFactory;
 import com.citics.glxt.common.json.JSON;
 import com.citics.glxt.common.page.PageResult;
 import com.citics.glxt.common.page.PageResultCommon;
+import com.citics.glxt.common.service.CommonService;
 import com.citics.glxt.common.utils.date.DateUtils;
 import com.citics.glxt.common.utils.page.PageUtils;
 import com.citics.glxt.common.utils.service.ServiceUtil;
@@ -39,6 +40,9 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
 
     @Resource
     private TaOtherRecordContentInterfaceService taOtherRecordContentInterfaceService;
+
+    @Resource
+    private CommonService commonService;
 
 
     @Override
@@ -127,41 +131,63 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
     public PageResultCommon displayPage(TaOtherRecordDto dto) {
         long totalStart = System.currentTimeMillis();
         List<String> checkResultList = dto.getCheckResultList();
+        Set<String> checkResultSet = CollectionUtils.isEmpty(checkResultList)
+                ? Collections.emptySet() : new HashSet<>(checkResultList);
+        Map<Long, String> syncStatusCache = new HashMap<>();
         LinkedHashMap<String, List<LinkedHashMap<String, Object>>> displayMap = new LinkedHashMap<>();
         long pageStart = System.currentTimeMillis();
-        PageResult pr = page(dto);
+        PageResult pr = pageForDisplay(dto);
         log.info("TA其他台账耗时-displayPage分页查询完成, tempId={}, bizDate={}, pageNum={}, pageSize={}, totalSize={}, costMs={}",
                 dto.getMbmc(), formatDateForLog(dto.getYwrq()), dto.getPageNum(), dto.getPageSize(), pr.getTotalSize(), costMs(pageStart));
         List<TaOtherRecord> poList = (List<TaOtherRecord>) pr.getContent();
 
         long parseStart = System.currentTimeMillis();
-        int totalRowCount = 0;
+        long jsonParseCostMs = 0L;
+        long dictionaryCostMs = 0L;
+        int rawRowCount = 0;
+        int displayRowCount = 0;
         for (TaOtherRecord po : poList) {
             LinkedHashMap<String, List<LinkedHashMap<String, Object>>> taSubDisplayMap = new LinkedHashMap<>();
+            long jsonParseStart = System.currentTimeMillis();
             try {
                 taSubDisplayMap = JSON.unmarshal(po.getContent(), LinkedHashMap.class);
             } catch (Exception e) {
                 e.printStackTrace();
+            } finally {
+                jsonParseCostMs += costMs(jsonParseStart);
+            }
+
+            Long recordId = po.getId();
+            String createTime = po.getScsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getScsj());
+            String syncTime = po.getTbsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getTbsj());
+            Long syncStatusCode = po.getTbzt();
+            String syncStatus = syncStatusCache.get(syncStatusCode);
+            if (!syncStatusCache.containsKey(syncStatusCode)) {
+                long dictionaryStart = System.currentTimeMillis();
+                syncStatus = commonService.convertByDicExp(String.valueOf(syncStatusCode), "TBZT");
+                dictionaryCostMs += costMs(dictionaryStart);
+                syncStatusCache.put(syncStatusCode, syncStatus);
             }
 
             for (String taSubInterface : taSubDisplayMap.keySet()) {
                 List<LinkedHashMap<String, Object>> rowList = taSubDisplayMap.get(taSubInterface);
-                totalRowCount += safeSize(rowList);
+                rawRowCount += safeSize(rowList);
                 Iterator<LinkedHashMap<String, Object>> it = rowList.iterator();
                 while (it.hasNext()) {
                     Map<String, Object> columnMap = it.next();
-                    columnMap.put("ID", po.getId());
-                    columnMap.put("生成时间", po.getScsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getScsj()));
-                    columnMap.put("同步状态", ServiceUtil.getCommonService().convertByDicExp(String.valueOf(po.getTbzt()), "TBZT"));
-                    columnMap.put("同步时间", po.getTbsj() == null ? "" : DateUtils.parseDateToStr(DateUtils.YYYY_MM_DD_HH_MM_SS, po.getTbsj()));
+                    columnMap.put("ID", recordId);
+                    columnMap.put("生成时间", createTime);
+                    columnMap.put("同步状态", syncStatus);
+                    columnMap.put("同步时间", syncTime);
 
-                    if (columnMap.containsKey("核对结果") && !CollectionUtils.isEmpty(checkResultList)) {
+                    if (columnMap.containsKey("核对结果") && !checkResultSet.isEmpty()) {
                         String checkResultTmp = ObjectUtil.isEmpty(columnMap.get("核对结果")) ? null : (String) columnMap.get("核对结果");
-                        if (StringUtil.isEmpty(checkResultTmp) || !checkResultList.contains(checkResultTmp)) {
+                        if (StringUtil.isEmpty(checkResultTmp) || !checkResultSet.contains(checkResultTmp)) {
                             it.remove();
                         }
                     }
                 }
+                displayRowCount += safeSize(rowList);
 
                 if (displayMap.containsKey(taSubInterface)) {
                     displayMap.get(taSubInterface).addAll(rowList);
@@ -179,19 +205,32 @@ public class TaOtherRecordServiceImpl extends ServiceImpl<TaOtherRecordMapper, T
         try {
             long marshalStart = System.currentTimeMillis();
             rs.setContent(JSON.marshal(displayMap));
-            log.info("TA其他台账耗时-displayPage序列化完成, tempId={}, sheetCount={}, costMs={}",
-                    dto.getMbmc(), safeSize(displayMap), costMs(marshalStart));
+            String content = String.valueOf(rs.getContent());
+            log.info("TA其他台账耗时-displayPage序列化完成, tempId={}, sheetCount={}, contentLength={}, costMs={}",
+                    dto.getMbmc(), safeSize(displayMap), rs.getContent() == null ? 0 : content.length(), costMs(marshalStart));
         } catch (Exception e) {
             e.printStackTrace();
         }
-        log.info("TA其他台账耗时-displayPage结束, tempId={}, bizDate={}, recordCount={}, rowCount={}, parseAndAssembleCostMs={}, totalCostMs={}",
-                dto.getMbmc(), formatDateForLog(dto.getYwrq()), safeSize(poList), totalRowCount, costMs(parseStart), costMs(totalStart));
+        log.info("TA其他台账耗时-displayPage结束, tempId={}, bizDate={}, recordCount={}, rawRowCount={}, displayRowCount={}, statusTypeCount={}, jsonParseCostMs={}, dictionaryCostMs={}, parseAndAssembleCostMs={}, totalCostMs={}",
+                dto.getMbmc(), formatDateForLog(dto.getYwrq()), safeSize(poList), rawRowCount, displayRowCount,
+                syncStatusCache.size(), jsonParseCostMs, dictionaryCostMs, costMs(parseStart), costMs(totalStart));
         return rs;
     }
 
     @Override
     public PageResult page(TaOtherRecordDto dto) {
         LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
+        wrapper.orderByDesc(TaOtherRecord::getId);
+        return PageUtils.getPageResult(this.page(PageFactory.jsonPage(dto.getPageNum(), dto.getPageSize()), wrapper));
+    }
+
+    PageResult pageForDisplay(TaOtherRecordDto dto) {
+        LambdaQueryWrapper<TaOtherRecord> wrapper = getWrapper(dto);
+        wrapper.select(TaOtherRecord::getId,
+                TaOtherRecord::getContent,
+                TaOtherRecord::getScsj,
+                TaOtherRecord::getTbzt,
+                TaOtherRecord::getTbsj);
         wrapper.orderByDesc(TaOtherRecord::getId);
         return PageUtils.getPageResult(this.page(PageFactory.jsonPage(dto.getPageNum(), dto.getPageSize()), wrapper));
     }
