@@ -15,6 +15,7 @@ public class JSON
     public static final String DEFAULT_FAIL = "\"Parse failed\"";
     private static final ObjectMapper objectMapper = new ObjectMapper();
     private static final ObjectWriter objectWriter = objectMapper.writerWithDefaultPrettyPrinter();
+    private static final ObjectWriter compactObjectWriter = objectMapper.writer();
 
     public static void marshal(File file, Object value) throws Exception
     {
@@ -61,6 +62,29 @@ public class JSON
         try
         {
             return objectWriter.writeValueAsString(value);
+        }
+        catch (JsonGenerationException e)
+        {
+            throw new Exception(e);
+        }
+        catch (JsonMappingException e)
+        {
+            throw new Exception(e);
+        }
+        catch (IOException e)
+        {
+            throw new Exception(e);
+        }
+    }
+
+    /**
+     * Serializes database payloads without display-only indentation and line breaks.
+     */
+    public static String marshalCompact(Object value) throws Exception
+    {
+        try
+        {
+            return compactObjectWriter.writeValueAsString(value);
         }
         catch (JsonGenerationException e)
         {

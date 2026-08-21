@@ -29,6 +29,8 @@ import static com.citics.glxt.common.constants.TaExportEnumConstant.*;
 @Slf4j
 @Service
 public class TaExportServiceImpl implements TaExportService {
+    private static final int GENERATE_BATCH_SIZE = 200;
+
    @Resource
    private TaOtherRecordService taOtherRecordService;
    @Resource
@@ -472,6 +474,9 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_EXCEL);
         long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        boolean firstGeneration = searchDataList.isEmpty();
+        int firstGenerationMainCount = 0;
+        int firstGenerationExcelCount = 0;
         log.info("TA其他台账耗时-EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -592,8 +597,8 @@ public class TaExportServiceImpl implements TaExportService {
                     String oldContent = null;
                     try {
                         syncSubMap = JSON.unmarshal(searchData.getContent(), LinkedHashMap.class);
-                        newContent = JSON.marshal(sheetDisplayMap);
-                        oldContent = JSON.marshal(syncSubMap);
+                        newContent = JSON.marshalCompact(sheetDisplayMap);
+                        oldContent = JSON.marshalCompact(syncSubMap);
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -604,7 +609,7 @@ public class TaExportServiceImpl implements TaExportService {
                         log.debug("TA其他台账内容变化, unique={}, new={}, old={}", searchDataKey, newContent, oldContent);
                     }
                         try {
-                            searchData.setContent(JSON.marshal(sheetDisplayMap));
+                            searchData.setContent(JSON.marshalCompact(sheetDisplayMap));
                         } catch (Exception e) {
                             e.printStackTrace();
                         }
@@ -632,7 +637,7 @@ public class TaExportServiceImpl implements TaExportService {
                 po.setTbfs(TA_FILED_SYNC_TYPE_EXCEL);
                 po.setYwrq(bizDate);
                 try {
-                    po.setContent(JSON.marshal(sheetDisplayMap));
+                    po.setContent(JSON.marshalCompact(sheetDisplayMap));
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -672,7 +677,7 @@ public class TaExportServiceImpl implements TaExportService {
                     TaOtherRecordContentExcel subPo = new TaOtherRecordContentExcel();
                     subPo.setTempName(tempId);
                     try {
-                        subPo.setContent(StringUtils.isEmpty(rowList) ? null : JSON.marshal(rowList));
+                        subPo.setContent(StringUtils.isEmpty(rowList) ? null : JSON.marshalCompact(rowList));
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -686,6 +691,23 @@ public class TaExportServiceImpl implements TaExportService {
                 }
                 insertExcelMap.put(uniqueVal, insertExcelPoList);
             }
+
+            if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
+                int mainCount = insertPoList.size();
+                int excelCount = flushExcelInsertBatch(insertPoList, insertExcelMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationExcelCount += excelCount;
+            }
+        }
+
+        if (firstGeneration) {
+            int mainCount = insertPoList.size();
+            int excelCount = flushExcelInsertBatch(insertPoList, insertExcelMap);
+            firstGenerationMainCount += mainCount;
+            firstGenerationExcelCount += excelCount;
+            log.info("TA其他台账耗时-EXCEL首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertExcelCount={}",
+                    tempId, costMs(totalStart), firstGenerationMainCount, firstGenerationExcelCount);
+            return;
         }
 
         // 保留原“未匹配历史记录转历史状态”的规则，改为一次性过滤，避免 ArrayList.remove 的重复搬移。
@@ -1005,6 +1027,9 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE);
         long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        boolean firstGeneration = searchDataList.isEmpty();
+        int firstGenerationMainCount = 0;
+        int firstGenerationInterfaceCount = 0;
         log.info("TA其他台账耗时-接口保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -1127,8 +1152,8 @@ public class TaExportServiceImpl implements TaExportService {
 
                     try {
                         syncSubMap = JSON.unmarshal(searchData.getContent(), LinkedHashMap.class);
-                        newContent = JSON.marshal(taSubDisplayMap);
-                        oldContent = JSON.marshal(syncSubMap);
+                        newContent = JSON.marshalCompact(taSubDisplayMap);
+                        oldContent = JSON.marshalCompact(syncSubMap);
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -1137,7 +1162,7 @@ public class TaExportServiceImpl implements TaExportService {
                             log.debug("TA其他台账接口内容变化, unique={}, new={}, old={}", searchDataKey, newContent, oldContent);
                         }
                         try {
-                            searchData.setContent(JSON.marshal(taSubDisplayMap));
+                            searchData.setContent(JSON.marshalCompact(taSubDisplayMap));
                         } catch (Exception e) {
                             e.printStackTrace();
                         }
@@ -1166,7 +1191,7 @@ public class TaExportServiceImpl implements TaExportService {
                 po.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE);
                 po.setYwrq(bizDate);
                 try {
-                    po.setContent(JSON.marshal(taSubDisplayMap));
+                    po.setContent(JSON.marshalCompact(taSubDisplayMap));
                 } catch (Exception e) {
                     e.printStackTrace();
                 }
@@ -1200,7 +1225,7 @@ public class TaExportServiceImpl implements TaExportService {
                     subPo.setTaSubNo(subNo);
 
                     try {
-                        subPo.setContent(StringUtils.isEmpty(mapList) ? null : JSON.marshal(mapList));
+                        subPo.setContent(StringUtils.isEmpty(mapList) ? null : JSON.marshalCompact(mapList));
                     } catch (Exception e) {
                         e.printStackTrace();
                     }
@@ -1211,6 +1236,23 @@ public class TaExportServiceImpl implements TaExportService {
                 }
                 insertInterfaceMap.put(uniqueVal, insertInterfacePoList);
             }
+
+            if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
+                int mainCount = insertPoList.size();
+                int interfaceCount = flushInterfaceInsertBatch(insertPoList, insertInterfaceMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationInterfaceCount += interfaceCount;
+            }
+        }
+
+        if (firstGeneration) {
+            int mainCount = insertPoList.size();
+            int interfaceCount = flushInterfaceInsertBatch(insertPoList, insertInterfaceMap);
+            firstGenerationMainCount += mainCount;
+            firstGenerationInterfaceCount += interfaceCount;
+            log.info("TA其他台账耗时-接口首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertInterfaceCount={}",
+                    tempId, costMs(totalStart), firstGenerationMainCount, firstGenerationInterfaceCount);
+            return;
         }
 
 
@@ -1714,6 +1756,10 @@ public class TaExportServiceImpl implements TaExportService {
         searchDto.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE_EXCEL);
         long searchStart = System.currentTimeMillis();
         List<TaOtherRecord> searchDataList = taOtherRecordService.list(searchDto, true);
+        boolean firstGeneration = searchDataList.isEmpty();
+        int firstGenerationMainCount = 0;
+        int firstGenerationInterfaceCount = 0;
+        int firstGenerationExcelCount = 0;
         log.info("TA其他台账耗时-接口EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -1876,11 +1922,11 @@ public class TaExportServiceImpl implements TaExportService {
                     String oldContentExcel = null;
                     try {
                         syncSubMap = JSON.unmarshal(searchData.getContent(), LinkedHashMap.class);
-                        newContentInter = JSON.marshal(taSubDisplayMapInter);
-                        oldContentInter = JSON.marshal(syncSubMap);
+                        newContentInter = JSON.marshalCompact(taSubDisplayMapInter);
+                        oldContentInter = JSON.marshalCompact(syncSubMap);
                         syncSubMap2 = JSON.unmarshal(searchData.getContent2(), LinkedHashMap.class);
-                        newContentExcel = JSON.marshal(sheetDisplayMap);
-                        oldContentExcel = JSON.marshal(syncSubMap2);
+                        newContentExcel = JSON.marshalCompact(sheetDisplayMap);
+                        oldContentExcel = JSON.marshalCompact(syncSubMap2);
                     } catch (Exception e) {
                         e.printStackTrace();
                         log.error("TA其他台账接口和EXCEL保存台账，内容转JSON报错，err={}", e.getMessage());
@@ -1891,8 +1937,8 @@ public class TaExportServiceImpl implements TaExportService {
                                     searchDataKey, newContentInter, oldContentInter, newContentExcel, oldContentExcel);
                         }
                         try {
-                            searchData.setContent(JSON.marshal(taSubDisplayMapInter));
-                            searchData.setContent2(JSON.marshal(sheetDisplayMap));
+                            searchData.setContent(JSON.marshalCompact(taSubDisplayMapInter));
+                            searchData.setContent2(JSON.marshalCompact(sheetDisplayMap));
                         } catch (Exception e) {
                             e.printStackTrace();
                             log.error("TA其他台账接口和EXCEL保存台账，searchData保存内容、内容2字段报错，err={}", e.getMessage());
@@ -1923,8 +1969,8 @@ public class TaExportServiceImpl implements TaExportService {
                 po.setTbfs(TA_FILED_SYNC_TYPE_INTERFACE_EXCEL);
                 po.setYwrq(bizDate);
                 try {
-                    po.setContent(JSON.marshal(taSubDisplayMapInter));
-                    po.setContent2(JSON.marshal(sheetDisplayMap));
+                    po.setContent(JSON.marshalCompact(taSubDisplayMapInter));
+                    po.setContent2(JSON.marshalCompact(sheetDisplayMap));
                 } catch (Exception e) {
                     e.printStackTrace();
                     log.error("TA其他台账接口和EXCEL保存台账，reGenFlag=0时保存内容、内容2字段报错，err={}", e.getMessage());
@@ -1962,7 +2008,7 @@ public class TaExportServiceImpl implements TaExportService {
                     subPo.setTaSubNo(subNo);
 
                     try {
-                        subPo.setContent(StringUtils.isEmpty(mapList) ? null : JSON.marshal(mapList));
+                        subPo.setContent(StringUtils.isEmpty(mapList) ? null : JSON.marshalCompact(mapList));
                     } catch (Exception e) {
                         e.printStackTrace();
                         log.error("TA其他台账接口和EXCEL保存台账，reGenFlag!=3时保存接口内容子表报错，err={}", e.getMessage());
@@ -1998,7 +2044,7 @@ public class TaExportServiceImpl implements TaExportService {
                     TaOtherRecordContentExcel subPo = new TaOtherRecordContentExcel();
                     subPo.setTempName(tempId);
                     try {
-                        subPo.setContent(StringUtils.isEmpty(rowList) ? null : JSON.marshal(rowList));
+                        subPo.setContent(StringUtils.isEmpty(rowList) ? null : JSON.marshalCompact(rowList));
                     } catch (Exception e) {
                         e.printStackTrace();
                         log.error("TA其他台账接口和EXCEL保存台账，reGenFlag!=3时保存excel内容子表报错，err={}", e.getMessage());
@@ -2013,6 +2059,26 @@ public class TaExportServiceImpl implements TaExportService {
                 }
                 insertExcelMap.put(uniqueVal, insertExcelPoList);
             }
+
+            if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
+                int mainCount = insertPoList.size();
+                int[] childCounts = flushMixedInsertBatch(insertPoList, insertInterfaceMap, insertExcelMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationInterfaceCount += childCounts[0];
+                firstGenerationExcelCount += childCounts[1];
+            }
+        }
+
+        if (firstGeneration) {
+            int mainCount = insertPoList.size();
+            int[] childCounts = flushMixedInsertBatch(insertPoList, insertInterfaceMap, insertExcelMap);
+            firstGenerationMainCount += mainCount;
+            firstGenerationInterfaceCount += childCounts[0];
+            firstGenerationExcelCount += childCounts[1];
+            log.info("TA其他台账耗时-接口EXCEL首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertInterfaceCount={}, insertExcelCount={}",
+                    tempId, costMs(totalStart), firstGenerationMainCount,
+                    firstGenerationInterfaceCount, firstGenerationExcelCount);
+            return;
         }
 
         List<TaOtherRecord> statusHistorySearchDataList = new ArrayList<>();
@@ -2143,6 +2209,135 @@ public class TaExportServiceImpl implements TaExportService {
         log.info("TA其他台账耗时-接口EXCEL保存结束, tempId={}, costMs={}, updateCount={}, onlyUpdateCount={}, insertCount={}, insertInterfaceCount={}, insertExcelCount={}, historyRemainCount={}",
                 tempId, costMs(totalStart), safeSize(updatePoList), safeSize(onlyUpdatePoList), safeSize(insertPoList),
                 safeSize(insertInterfacePoList), safeSize(insertExcelPoList), safeSize(statusHistorySearchDataList));
+    }
+
+    private int flushExcelInsertBatch(List<TaOtherRecord> mainRecords,
+                                      Map<String, List<TaOtherRecordContentExcel>> excelContentByUniqueKey) {
+        if (mainRecords.isEmpty()) {
+            return 0;
+        }
+
+        long start = System.currentTimeMillis();
+        taOtherRecordService.addBatch(mainRecords);
+        Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
+        List<TaOtherRecordContentExcel> excelContents = new ArrayList<>();
+        for (Map.Entry<String, List<TaOtherRecordContentExcel>> entry : excelContentByUniqueKey.entrySet()) {
+            TaOtherRecord mainRecord = mainByUniqueKey.get(entry.getKey());
+            if (mainRecord == null) {
+                continue;
+            }
+            for (TaOtherRecordContentExcel excelContent : entry.getValue()) {
+                excelContent.setTpifQtlxtzId(mainRecord.getId());
+                excelContents.add(excelContent);
+            }
+        }
+        saveExcelContents(excelContents);
+        int mainCount = mainRecords.size();
+        int excelCount = excelContents.size();
+        mainRecords.clear();
+        excelContentByUniqueKey.clear();
+        log.info("TA其他台账耗时-EXCEL首次生成批次写入完成, mainCount={}, excelCount={}, costMs={}",
+                mainCount, excelCount, costMs(start));
+        return excelCount;
+    }
+
+    private int flushInterfaceInsertBatch(List<TaOtherRecord> mainRecords,
+                                          Map<String, List<TaOtherRecordContentInterface>> interfaceContentByUniqueKey) {
+        if (mainRecords.isEmpty()) {
+            return 0;
+        }
+
+        long start = System.currentTimeMillis();
+        taOtherRecordService.addBatch(mainRecords);
+        Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
+        List<TaOtherRecordContentInterface> interfaceContents = new ArrayList<>();
+        for (Map.Entry<String, List<TaOtherRecordContentInterface>> entry : interfaceContentByUniqueKey.entrySet()) {
+            TaOtherRecord mainRecord = mainByUniqueKey.get(entry.getKey());
+            if (mainRecord == null) {
+                continue;
+            }
+            for (TaOtherRecordContentInterface interfaceContent : entry.getValue()) {
+                interfaceContent.setTpifQtlxtzId(mainRecord.getId());
+                interfaceContents.add(interfaceContent);
+            }
+        }
+        saveInterfaceContents(interfaceContents);
+        int mainCount = mainRecords.size();
+        int interfaceCount = interfaceContents.size();
+        mainRecords.clear();
+        interfaceContentByUniqueKey.clear();
+        log.info("TA其他台账耗时-接口首次生成批次写入完成, mainCount={}, interfaceCount={}, costMs={}",
+                mainCount, interfaceCount, costMs(start));
+        return interfaceCount;
+    }
+
+    private int[] flushMixedInsertBatch(List<TaOtherRecord> mainRecords,
+                                        Map<String, List<TaOtherRecordContentInterface>> interfaceContentByUniqueKey,
+                                        Map<String, List<TaOtherRecordContentExcel>> excelContentByUniqueKey) {
+        if (mainRecords.isEmpty()) {
+            return new int[]{0, 0};
+        }
+
+        long start = System.currentTimeMillis();
+        taOtherRecordService.addBatch(mainRecords);
+        Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
+        List<TaOtherRecordContentInterface> interfaceContents = new ArrayList<>();
+        for (Map.Entry<String, List<TaOtherRecordContentInterface>> entry : interfaceContentByUniqueKey.entrySet()) {
+            TaOtherRecord mainRecord = mainByUniqueKey.get(entry.getKey());
+            if (mainRecord == null) {
+                continue;
+            }
+            for (TaOtherRecordContentInterface interfaceContent : entry.getValue()) {
+                interfaceContent.setTpifQtlxtzId(mainRecord.getId());
+                interfaceContents.add(interfaceContent);
+            }
+        }
+
+        List<TaOtherRecordContentExcel> excelContents = new ArrayList<>();
+        for (Map.Entry<String, List<TaOtherRecordContentExcel>> entry : excelContentByUniqueKey.entrySet()) {
+            TaOtherRecord mainRecord = mainByUniqueKey.get(entry.getKey());
+            if (mainRecord == null) {
+                continue;
+            }
+            for (TaOtherRecordContentExcel excelContent : entry.getValue()) {
+                excelContent.setTpifQtlxtzId(mainRecord.getId());
+                excelContents.add(excelContent);
+            }
+        }
+
+        saveInterfaceContents(interfaceContents);
+        saveExcelContents(excelContents);
+        int mainCount = mainRecords.size();
+        int interfaceCount = interfaceContents.size();
+        int excelCount = excelContents.size();
+        mainRecords.clear();
+        interfaceContentByUniqueKey.clear();
+        excelContentByUniqueKey.clear();
+        log.info("TA其他台账耗时-接口EXCEL首次生成批次写入完成, mainCount={}, interfaceCount={}, excelCount={}, costMs={}",
+                mainCount, interfaceCount, excelCount, costMs(start));
+        return new int[]{interfaceCount, excelCount};
+    }
+
+    private Map<String, TaOtherRecord> indexMainRecords(List<TaOtherRecord> mainRecords) {
+        Map<String, TaOtherRecord> mainByUniqueKey = new HashMap<>(mainRecords.size());
+        for (TaOtherRecord mainRecord : mainRecords) {
+            mainByUniqueKey.put(mainRecord.getUniqueKey(), mainRecord);
+        }
+        return mainByUniqueKey;
+    }
+
+    private void saveInterfaceContents(List<TaOtherRecordContentInterface> contents) {
+        for (int i = 0; i < contents.size(); i += GENERATE_BATCH_SIZE) {
+            taOtherRecordContentInterfaceService.addBatch(
+                    new ArrayList<>(contents.subList(i, Math.min(i + GENERATE_BATCH_SIZE, contents.size()))));
+        }
+    }
+
+    private void saveExcelContents(List<TaOtherRecordContentExcel> contents) {
+        for (int i = 0; i < contents.size(); i += GENERATE_BATCH_SIZE) {
+            taOtherRecordContentExcelService.addBatch(
+                    new ArrayList<>(contents.subList(i, Math.min(i + GENERATE_BATCH_SIZE, contents.size()))));
+        }
     }
 
     /**
