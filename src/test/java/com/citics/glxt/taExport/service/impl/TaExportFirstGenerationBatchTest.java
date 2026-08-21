@@ -56,7 +56,7 @@ public class TaExportFirstGenerationBatchTest {
         }).when(taOtherRecordService).addBatch(anyList());
 
         Integer childCount = ReflectionTestUtils.invokeMethod(
-                service, "flushExcelInsertBatch", mainRecords, childMap);
+                service, "flushExcelInsertBatch", 60L, 1, mainRecords, childMap);
 
         assertEquals(Integer.valueOf(3), childCount);
         assertTrue(mainRecords.isEmpty());

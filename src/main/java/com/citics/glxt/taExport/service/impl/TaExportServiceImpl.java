@@ -30,6 +30,7 @@ import static com.citics.glxt.common.constants.TaExportEnumConstant.*;
 @Service
 public class TaExportServiceImpl implements TaExportService {
     private static final int GENERATE_BATCH_SIZE = 200;
+    private static final long SLOW_GENERATE_BATCH_MS = 3000L;
 
    @Resource
    private TaOtherRecordService taOtherRecordService;
@@ -477,6 +478,7 @@ public class TaExportServiceImpl implements TaExportService {
         boolean firstGeneration = searchDataList.isEmpty();
         int firstGenerationMainCount = 0;
         int firstGenerationExcelCount = 0;
+        int firstGenerationBatchNo = 0;
         log.info("TA其他台账耗时-EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -694,19 +696,21 @@ public class TaExportServiceImpl implements TaExportService {
 
             if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
                 int mainCount = insertPoList.size();
-                int excelCount = flushExcelInsertBatch(insertPoList, insertExcelMap);
+                int excelCount = flushExcelInsertBatch(tempId, ++firstGenerationBatchNo, insertPoList, insertExcelMap);
                 firstGenerationMainCount += mainCount;
                 firstGenerationExcelCount += excelCount;
             }
         }
 
         if (firstGeneration) {
-            int mainCount = insertPoList.size();
-            int excelCount = flushExcelInsertBatch(insertPoList, insertExcelMap);
-            firstGenerationMainCount += mainCount;
-            firstGenerationExcelCount += excelCount;
-            log.info("TA其他台账耗时-EXCEL首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertExcelCount={}",
-                    tempId, costMs(totalStart), firstGenerationMainCount, firstGenerationExcelCount);
+            if (!insertPoList.isEmpty()) {
+                int mainCount = insertPoList.size();
+                int excelCount = flushExcelInsertBatch(tempId, ++firstGenerationBatchNo, insertPoList, insertExcelMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationExcelCount += excelCount;
+            }
+            log.info("TA其他台账耗时-EXCEL首次生成分批保存结束, tempId={}, costMs={}, batchCount={}, insertCount={}, insertExcelCount={}",
+                    tempId, costMs(totalStart), firstGenerationBatchNo, firstGenerationMainCount, firstGenerationExcelCount);
             return;
         }
 
@@ -1030,6 +1034,7 @@ public class TaExportServiceImpl implements TaExportService {
         boolean firstGeneration = searchDataList.isEmpty();
         int firstGenerationMainCount = 0;
         int firstGenerationInterfaceCount = 0;
+        int firstGenerationBatchNo = 0;
         log.info("TA其他台账耗时-接口保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -1239,19 +1244,21 @@ public class TaExportServiceImpl implements TaExportService {
 
             if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
                 int mainCount = insertPoList.size();
-                int interfaceCount = flushInterfaceInsertBatch(insertPoList, insertInterfaceMap);
+                int interfaceCount = flushInterfaceInsertBatch(tempId, ++firstGenerationBatchNo, insertPoList, insertInterfaceMap);
                 firstGenerationMainCount += mainCount;
                 firstGenerationInterfaceCount += interfaceCount;
             }
         }
 
         if (firstGeneration) {
-            int mainCount = insertPoList.size();
-            int interfaceCount = flushInterfaceInsertBatch(insertPoList, insertInterfaceMap);
-            firstGenerationMainCount += mainCount;
-            firstGenerationInterfaceCount += interfaceCount;
-            log.info("TA其他台账耗时-接口首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertInterfaceCount={}",
-                    tempId, costMs(totalStart), firstGenerationMainCount, firstGenerationInterfaceCount);
+            if (!insertPoList.isEmpty()) {
+                int mainCount = insertPoList.size();
+                int interfaceCount = flushInterfaceInsertBatch(tempId, ++firstGenerationBatchNo, insertPoList, insertInterfaceMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationInterfaceCount += interfaceCount;
+            }
+            log.info("TA其他台账耗时-接口首次生成分批保存结束, tempId={}, costMs={}, batchCount={}, insertCount={}, insertInterfaceCount={}",
+                    tempId, costMs(totalStart), firstGenerationBatchNo, firstGenerationMainCount, firstGenerationInterfaceCount);
             return;
         }
 
@@ -1760,6 +1767,7 @@ public class TaExportServiceImpl implements TaExportService {
         int firstGenerationMainCount = 0;
         int firstGenerationInterfaceCount = 0;
         int firstGenerationExcelCount = 0;
+        int firstGenerationBatchNo = 0;
         log.info("TA其他台账耗时-接口EXCEL保存查询历史完成, tempId={}, costMs={}, historyCount={}",
                 tempId, costMs(searchStart), safeSize(searchDataList));
 
@@ -2062,7 +2070,8 @@ public class TaExportServiceImpl implements TaExportService {
 
             if (firstGeneration && insertPoList.size() >= GENERATE_BATCH_SIZE) {
                 int mainCount = insertPoList.size();
-                int[] childCounts = flushMixedInsertBatch(insertPoList, insertInterfaceMap, insertExcelMap);
+                int[] childCounts = flushMixedInsertBatch(tempId, ++firstGenerationBatchNo,
+                        insertPoList, insertInterfaceMap, insertExcelMap);
                 firstGenerationMainCount += mainCount;
                 firstGenerationInterfaceCount += childCounts[0];
                 firstGenerationExcelCount += childCounts[1];
@@ -2070,13 +2079,16 @@ public class TaExportServiceImpl implements TaExportService {
         }
 
         if (firstGeneration) {
-            int mainCount = insertPoList.size();
-            int[] childCounts = flushMixedInsertBatch(insertPoList, insertInterfaceMap, insertExcelMap);
-            firstGenerationMainCount += mainCount;
-            firstGenerationInterfaceCount += childCounts[0];
-            firstGenerationExcelCount += childCounts[1];
-            log.info("TA其他台账耗时-接口EXCEL首次生成分批保存结束, tempId={}, costMs={}, insertCount={}, insertInterfaceCount={}, insertExcelCount={}",
-                    tempId, costMs(totalStart), firstGenerationMainCount,
+            if (!insertPoList.isEmpty()) {
+                int mainCount = insertPoList.size();
+                int[] childCounts = flushMixedInsertBatch(tempId, ++firstGenerationBatchNo,
+                        insertPoList, insertInterfaceMap, insertExcelMap);
+                firstGenerationMainCount += mainCount;
+                firstGenerationInterfaceCount += childCounts[0];
+                firstGenerationExcelCount += childCounts[1];
+            }
+            log.info("TA其他台账耗时-接口EXCEL首次生成分批保存结束, tempId={}, costMs={}, batchCount={}, insertCount={}, insertInterfaceCount={}, insertExcelCount={}",
+                    tempId, costMs(totalStart), firstGenerationBatchNo, firstGenerationMainCount,
                     firstGenerationInterfaceCount, firstGenerationExcelCount);
             return;
         }
@@ -2211,14 +2223,20 @@ public class TaExportServiceImpl implements TaExportService {
                 safeSize(insertInterfacePoList), safeSize(insertExcelPoList), safeSize(statusHistorySearchDataList));
     }
 
-    private int flushExcelInsertBatch(List<TaOtherRecord> mainRecords,
+    private int flushExcelInsertBatch(Long tempId,
+                                      int batchNo,
+                                      List<TaOtherRecord> mainRecords,
                                       Map<String, List<TaOtherRecordContentExcel>> excelContentByUniqueKey) {
         if (mainRecords.isEmpty()) {
             return 0;
         }
 
         long start = System.currentTimeMillis();
+        long operationStart = System.currentTimeMillis();
         taOtherRecordService.addBatch(mainRecords);
+        long mainInsertMs = costMs(operationStart);
+
+        long prepareStart = System.currentTimeMillis();
         Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
         List<TaOtherRecordContentExcel> excelContents = new ArrayList<>();
         for (Map.Entry<String, List<TaOtherRecordContentExcel>> entry : excelContentByUniqueKey.entrySet()) {
@@ -2231,24 +2249,34 @@ public class TaExportServiceImpl implements TaExportService {
                 excelContents.add(excelContent);
             }
         }
+        long prepareMs = costMs(prepareStart);
+
+        operationStart = System.currentTimeMillis();
         saveExcelContents(excelContents);
+        long excelInsertMs = costMs(operationStart);
         int mainCount = mainRecords.size();
         int excelCount = excelContents.size();
         mainRecords.clear();
         excelContentByUniqueKey.clear();
-        log.info("TA其他台账耗时-EXCEL首次生成批次写入完成, mainCount={}, excelCount={}, costMs={}",
-                mainCount, excelCount, costMs(start));
+        logFirstGenerationBatch("EXCEL", tempId, batchNo, mainCount, 0, excelCount,
+                mainInsertMs, 0, excelInsertMs, prepareMs, costMs(start));
         return excelCount;
     }
 
-    private int flushInterfaceInsertBatch(List<TaOtherRecord> mainRecords,
+    private int flushInterfaceInsertBatch(Long tempId,
+                                          int batchNo,
+                                          List<TaOtherRecord> mainRecords,
                                           Map<String, List<TaOtherRecordContentInterface>> interfaceContentByUniqueKey) {
         if (mainRecords.isEmpty()) {
             return 0;
         }
 
         long start = System.currentTimeMillis();
+        long operationStart = System.currentTimeMillis();
         taOtherRecordService.addBatch(mainRecords);
+        long mainInsertMs = costMs(operationStart);
+
+        long prepareStart = System.currentTimeMillis();
         Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
         List<TaOtherRecordContentInterface> interfaceContents = new ArrayList<>();
         for (Map.Entry<String, List<TaOtherRecordContentInterface>> entry : interfaceContentByUniqueKey.entrySet()) {
@@ -2261,17 +2289,23 @@ public class TaExportServiceImpl implements TaExportService {
                 interfaceContents.add(interfaceContent);
             }
         }
+        long prepareMs = costMs(prepareStart);
+
+        operationStart = System.currentTimeMillis();
         saveInterfaceContents(interfaceContents);
+        long interfaceInsertMs = costMs(operationStart);
         int mainCount = mainRecords.size();
         int interfaceCount = interfaceContents.size();
         mainRecords.clear();
         interfaceContentByUniqueKey.clear();
-        log.info("TA其他台账耗时-接口首次生成批次写入完成, mainCount={}, interfaceCount={}, costMs={}",
-                mainCount, interfaceCount, costMs(start));
+        logFirstGenerationBatch("接口", tempId, batchNo, mainCount, interfaceCount, 0,
+                mainInsertMs, interfaceInsertMs, 0, prepareMs, costMs(start));
         return interfaceCount;
     }
 
-    private int[] flushMixedInsertBatch(List<TaOtherRecord> mainRecords,
+    private int[] flushMixedInsertBatch(Long tempId,
+                                        int batchNo,
+                                        List<TaOtherRecord> mainRecords,
                                         Map<String, List<TaOtherRecordContentInterface>> interfaceContentByUniqueKey,
                                         Map<String, List<TaOtherRecordContentExcel>> excelContentByUniqueKey) {
         if (mainRecords.isEmpty()) {
@@ -2279,7 +2313,11 @@ public class TaExportServiceImpl implements TaExportService {
         }
 
         long start = System.currentTimeMillis();
+        long operationStart = System.currentTimeMillis();
         taOtherRecordService.addBatch(mainRecords);
+        long mainInsertMs = costMs(operationStart);
+
+        long prepareStart = System.currentTimeMillis();
         Map<String, TaOtherRecord> mainByUniqueKey = indexMainRecords(mainRecords);
         List<TaOtherRecordContentInterface> interfaceContents = new ArrayList<>();
         for (Map.Entry<String, List<TaOtherRecordContentInterface>> entry : interfaceContentByUniqueKey.entrySet()) {
@@ -2304,18 +2342,47 @@ public class TaExportServiceImpl implements TaExportService {
                 excelContents.add(excelContent);
             }
         }
+        long prepareMs = costMs(prepareStart);
 
+        operationStart = System.currentTimeMillis();
         saveInterfaceContents(interfaceContents);
+        long interfaceInsertMs = costMs(operationStart);
+        operationStart = System.currentTimeMillis();
         saveExcelContents(excelContents);
+        long excelInsertMs = costMs(operationStart);
         int mainCount = mainRecords.size();
         int interfaceCount = interfaceContents.size();
         int excelCount = excelContents.size();
         mainRecords.clear();
         interfaceContentByUniqueKey.clear();
         excelContentByUniqueKey.clear();
-        log.info("TA其他台账耗时-接口EXCEL首次生成批次写入完成, mainCount={}, interfaceCount={}, excelCount={}, costMs={}",
-                mainCount, interfaceCount, excelCount, costMs(start));
+        logFirstGenerationBatch("接口EXCEL", tempId, batchNo, mainCount, interfaceCount, excelCount,
+                mainInsertMs, interfaceInsertMs, excelInsertMs, prepareMs, costMs(start));
         return new int[]{interfaceCount, excelCount};
+    }
+
+    private void logFirstGenerationBatch(String mode,
+                                         Long tempId,
+                                         int batchNo,
+                                         int mainCount,
+                                         int interfaceCount,
+                                         int excelCount,
+                                         long mainInsertMs,
+                                         long interfaceInsertMs,
+                                         long excelInsertMs,
+                                         long prepareMs,
+                                         long totalMs) {
+        String message = "TA其他台账耗时-{}首次生成批次写入完成, tempId={}, batchNo={}, thread={}, "
+                + "mainCount={}, interfaceCount={}, excelCount={}, mainInsertMs={}, interfaceInsertMs={}, "
+                + "excelInsertMs={}, prepareMs={}, totalMs={}";
+        Object[] args = new Object[]{mode, tempId, batchNo, Thread.currentThread().getName(),
+                mainCount, interfaceCount, excelCount, mainInsertMs, interfaceInsertMs,
+                excelInsertMs, prepareMs, totalMs};
+        if (totalMs >= SLOW_GENERATE_BATCH_MS) {
+            log.warn(message, args);
+        } else {
+            log.info(message, args);
+        }
     }
 
     private Map<String, TaOtherRecord> indexMainRecords(List<TaOtherRecord> mainRecords) {
